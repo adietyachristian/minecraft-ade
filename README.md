@@ -2,10 +2,10 @@
   <img src="docs/icon.png" alt="MCADE command-block terminal icon" width="96" height="96" />
 </p>
 
-<h1 align="center">MCADE — Minecraft Agentic Development Environment</h1>
+<h1 align="center">Minecraft ADE (MCADE)</h1>
 
 <p align="center">
-  <strong>Run AI coding agents (Claude Code, Codex, shell) and live VT100/ANSI terminals inside Minecraft 26.3 — with 3D wall monitors, voxel agent avatars, HUD status tracking, advancement toasts, and multiplayer-safe client-side controls.</strong>
+  <strong>A pure Minecraft Agentic Development Environment (ADE): run AI coding agents (Claude Code, Codex, shell) and live VT100/ANSI terminals inside official Minecraft 26.3 — with 3D wall monitors, voxel agent avatars, HUD tracking, and zero server mods.</strong>
 </p>
 
 <p align="center">
@@ -19,9 +19,9 @@
 
 ---
 
-## What is MCADE?
+## What is Minecraft ADE?
 
-**MCADE** (`mcade`) is an open-source, **100% client-side Fabric mod for Minecraft 26.3** that turns Minecraft into a **Herdr-powered Agentic Development Environment (ADE)**. It connects directly to your local [`herdr-core` (`hc`)](https://herdr.dev) runtime so you can monitor, spawn, chat with, and attach live interactive terminal sessions — including **Claude Code**, **Codex**, **vim**, and your system shell — directly from the Minecraft title screen, singleplayer worlds, or vanilla multiplayer servers.
+**Minecraft ADE** (`MCADE` / mod ID `mcade`) is an open-source, **100% client-side Fabric mod for official Minecraft 26.3** that turns Minecraft into an **Agentic Development Environment (ADE)**. It connects to your local [`herdr-core` (`hc`)](https://herdr.dev) runtime so you can monitor, spawn, send commands to, and attach live interactive terminal sessions — including **Claude Code**, **Codex**, **vim**, and your system shell — directly from the Minecraft title screen, singleplayer worlds, or vanilla multiplayer servers.
 
 Unlike in-game scripting mods such as ComputerCraft / CC:Tweaked, MCADE connects to **real persistent OS terminals** running outside the game JVM, so your AI coding agents keep running even if you close Minecraft, and your sessions stay synced with the native Herdr desktop app.
 
@@ -189,6 +189,9 @@ ComputerCraft / CC:Tweaked simulate sandboxed in-game Lua computers that require
 ### Do I need a custom Minecraft launcher?
 No. MCADE works with any launcher that supports Minecraft `26.3` + Fabric Loader `0.20.1+` + Java `25` (including the Official Launcher, Prism Launcher, Modrinth App, and HMCL).
 
+### Is Minecraft ADE legal, and does it work with official Minecraft?
+Yes. Minecraft ADE is a 100% legal, open-source client-side Fabric mod under the MIT License. It contains zero Mojang/Microsoft game files or copyrighted assets and works seamlessly with **official Minecraft 26.3** (Official Launcher, Prism Launcher, Modrinth App, etc.). It is an independent community project and is not affiliated with or endorsed by Mojang or Microsoft.
+
 ### What if `herdr-core (hc)` is not running?
 MCADE remains safe and playable — the ADE screen displays `herdr-core (hc) offline` with an automatic reconnection loop every 3 seconds, so starting `herdr-core` later connects automatically without restarting Minecraft.
 
@@ -200,3 +203,4 @@ MCADE remains safe and playable — the ADE screen displays `herdr-core (hc) off
 - **Bundled font:** `JetBrains Mono Regular` — [SIL Open Font License 1.1](FONT-LICENSE-OFL.txt)
 - **Backend runtime:** Powered by [Herdr / `herdr-core` (`hc`)](https://herdr.dev)
 - **Modding framework:** [Fabric Loader & Fabric API](https://fabricmc.net)
+- **Disclaimer:** Minecraft ADE is an unofficial community mod and is not affiliated with, endorsed by, or sponsored by Mojang AB or Microsoft.

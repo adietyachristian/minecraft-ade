@@ -2,7 +2,7 @@
   "schemaVersion": 1,
   "id": "mcade",
   "version": "${version}",
-  "name": "MCADE — Herdr ADE for Minecraft",
+  "name": "Minecraft ADE",
   "description": "Run AI coding agents (Claude Code, Codex, shell) and live VT100/ANSI terminals inside Minecraft 26.3 — with 3D wall monitors, voxel agent avatars, HUD, advancement toasts, and /hc commands. 100% client-side and multiplayer-safe.",
   "authors": [
     "Adietya Christian"
