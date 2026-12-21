@@ -380,6 +380,24 @@ public final class McAdeClient implements ClientModInitializer {
                                 }
                                 return list.size();
                             }))
+                    .then(ClientCommands.literal("space")
+                            .then(ClientCommands.literal("new")
+                                    .then(ClientCommands.argument("name", StringArgumentType.word())
+                                            .executes(ctx -> {
+                                                String name = StringArgumentType.getString(ctx, "name");
+                                                String cwd = System.getProperty("user.home", "/");
+                                                var sp = hc.createSpace(name, cwd);
+                                                ctx.getSource().sendFeedback(Component.literal("[hc] Created space '" + sp.displayName() + "' (" + sp.id() + ")").withStyle(ChatFormatting.AQUA));
+                                                return 1;
+                                            })
+                                            .then(ClientCommands.argument("folder", StringArgumentType.greedyString())
+                                                    .executes(ctx -> {
+                                                        String name = StringArgumentType.getString(ctx, "name");
+                                                        String folder = StringArgumentType.getString(ctx, "folder");
+                                                        var sp = hc.createSpace(name, folder);
+                                                        ctx.getSource().sendFeedback(Component.literal("[hc] Created space '" + sp.displayName() + "' at " + folder).withStyle(ChatFormatting.AQUA));
+                                                        return 1;
+                                                    })))))
                     .then(ClientCommands.literal("ls")
                             .executes(ctx -> {
                                 List<TerminalInfo> list = hc.getTerminals();
@@ -396,6 +414,7 @@ public final class McAdeClient implements ClientModInitializer {
                                     if (!t.isLive()) continue;
                                     ChatFormatting c = switch (t.agentState()) {
                                         case BLOCKED -> ChatFormatting.LIGHT_PURPLE;
+                                        case ERROR -> ChatFormatting.RED;
                                         case WORKING -> ChatFormatting.AQUA;
                                         case DONE -> ChatFormatting.GREEN;
                                         default -> ChatFormatting.GRAY;
@@ -418,7 +437,7 @@ public final class McAdeClient implements ClientModInitializer {
                     .then(ClientCommands.literal("status")
                             .executes(ctx -> {
                                 String s = hc.isConnected()
-                                        ? "ONLINE v" + hc.getServerVersion() + " (blocked=" + hc.countByState(AgentState.BLOCKED) + ", working=" + hc.countByState(AgentState.WORKING) + ")"
+                                        ? "ONLINE v" + hc.getServerVersion() + " (blocked=" + hc.countByState(AgentState.BLOCKED) + ", err=" + hc.countByState(AgentState.ERROR) + ", working=" + hc.countByState(AgentState.WORKING) + ", done=" + hc.countByState(AgentState.DONE) + ")"
                                         : "OFFLINE (" + hc.getLastError() + ")";
                                 ctx.getSource().sendFeedback(Component.literal("[hc] " + s).withStyle(hc.isConnected() ? ChatFormatting.GREEN : ChatFormatting.RED));
                                 return 1;

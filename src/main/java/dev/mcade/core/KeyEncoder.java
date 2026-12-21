@@ -176,4 +176,20 @@ public final class KeyEncoder {
         }
         return normalized.getBytes(StandardCharsets.UTF_8);
     }
+
+    /**
+     * Encodes an SGR mouse event ({@code CSI < btn ; col ; row M/m}) for TUI apps (vim, htop, Claude Code, tmux).
+     * {@code button}: 0=left, 1=middle, 2=right, 64=wheel up, 65=wheel down.
+     */
+    public static byte[] encodeSgrMouse(int button, int col1Based, int row1Based, boolean release, boolean drag, int mods) {
+        int cb = button;
+        if (drag) cb += 32;
+        if ((mods & MOD_SHIFT) != 0) cb += 4;
+        if ((mods & MOD_ALT) != 0) cb += 8;
+        if ((mods & MOD_CONTROL) != 0) cb += 16;
+        int col = Math.max(1, col1Based);
+        int row = Math.max(1, row1Based);
+        char suffix = release ? 'm' : 'M';
+        return ("\u001b[<" + cb + ";" + col + ";" + row + suffix).getBytes(StandardCharsets.UTF_8);
+    }
 }

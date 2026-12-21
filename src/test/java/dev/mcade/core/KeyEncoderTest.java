@@ -37,4 +37,13 @@ class KeyEncoderTest {
         byte[] wrapped = KeyEncoder.encodePaste("hello\nworld", true);
         assertEquals("\u001b[200~hello\rworld\u001b[201~", new String(wrapped, StandardCharsets.UTF_8));
     }
+
+    @Test
+    void encodesSgrMouseEvents() {
+        assertEquals("\u001b[<0;12;5M", new String(KeyEncoder.encodeSgrMouse(0, 12, 5, false, false, 0), StandardCharsets.UTF_8));
+        assertEquals("\u001b[<0;12;5m", new String(KeyEncoder.encodeSgrMouse(0, 12, 5, true, false, 0), StandardCharsets.UTF_8));
+        assertEquals("\u001b[<32;15;6M", new String(KeyEncoder.encodeSgrMouse(0, 15, 6, false, true, 0), StandardCharsets.UTF_8));
+        assertEquals("\u001b[<64;3;4M", new String(KeyEncoder.encodeSgrMouse(64, 3, 4, false, false, 0), StandardCharsets.UTF_8));
+        assertEquals("\u001b[<20;1;1M", new String(KeyEncoder.encodeSgrMouse(0, 0, -2, false, false, KeyEncoder.MOD_SHIFT | KeyEncoder.MOD_CONTROL), StandardCharsets.UTF_8));
+    }
 }

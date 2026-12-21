@@ -45,13 +45,14 @@ Unlike in-game scripting mods such as ComputerCraft / CC:Tweaked, MCADE connects
 ## Key Features
 
 - **Live VT100 / ANSI / Truecolor Terminal Inside Minecraft** — Full custom `TerminalEmulator` supporting 16/256/24-bit RGB colors, primary and alternate screen buffers (for `claude`, `codex`, `vim`, `htop`, `less`), 1,000-line scrollback, DECSTBM scrolling regions, DSR/DA auto-replies, OSC window titles, incremental UTF-8 decoding (box-drawing characters `─│╭╮╰╯` and spinners render cleanly), and bracketed paste.
-- **Pure Minecraft Inventory-Style ADE Screen (`F8`)** — Obsidian/deepslate beveled UI with a **Spaces & Agents sidebar** synced live from Herdr's `herdr-app` document, top action toolbar (`R`, `+New`, `Copy`, `Paste`, `^C`, `Kill`, `X`), bundled **`JetBrains Mono`** monospace font (`mcade:terminal`), blinking block cursor, and a **Minecraft Hotbar (slots `1–9`)** for instant agent switching.
+- **Pure Minecraft Inventory-Style ADE Screen (`F8`)** — Obsidian/deepslate beveled UI with a **Spaces & Agents sidebar** (resolved space names, live `status.msg`, `ERROR` state, `WORKING` elapsed timers, sub-agent tree grouping, `Show settled` toggle, and `Recent` workspaces), top **Space → Tab Bar** with `+`, 2-pane horizontal **Split Pane** (`Cmd+D`), top action toolbar (`R`, `+New`, `Split`, `Copy`, `Paste`, `^C`, `Kill`, `X`), bundled **`JetBrains Mono`** monospace font (`mcade:terminal`), blinking block cursor, and a **Minecraft Hotbar (slots `1–9`)** with clickable `!N` urgent jump pill.
+- **Full Terminal Interaction** — SGR mouse mode forwarding (`?1000/?1002/?1003/?1006`) for TUI apps (`vim`, `htop`, Claude Code), `Shift`-drag or normal drag-to-select text copying (`Cmd+C`), `↓ Bottom` scrollback jump badge, and `herdr.seen` turn sync so `DONE` vs `IDLE` matches the native Herdr desktop app.
 - **3D Live Terminal Monitors in Your Base (`/hc pin`)** — Pin real, live-updating terminal screens onto any wall or block face (or floating in mid-air). Background `observe` streams keep multiple monitors updated simultaneously without interfering with your active `AdeScreen`.
 - **3D Voxel Agent Avatars (`/hc npc`)** — Spawn client-side blocky agent robots at your base with swaying arms, coder headphones, glowing status visors, spinning status cubes, ground pedestal rings, and floating 3D nametags reflecting live states: `WORKING` (cyan), `BLOCKED` (redstone pink/red), `DONE` (emerald green), and `IDLE` (muted gray).
 - **3D Raycast Targeting (`F10`)** — Look at any pinned 3D monitor or voxel agent within 12 blocks to highlight it in gold and display a crosshair prompt (`[F10] Monitor/Agent <name> · <STATUS>`). Press `F10` to jump straight into its terminal — zero conflict with right-clicking chests, doors, or blocks in multiplayer.
 - **Per-Server & Per-World Anchor Persistence** — All 3D monitors and NPCs save locally in `.minecraft/config/mcade-anchors.json`, keyed automatically by server address or world name and dimension (`mp:<ip>|<dim>` / `sp:<world>|<dim>`).
 - **Compact In-Game Corner HUD (`F9`)** — Keep an eye on agent counts and top live sessions while playing survival, building schematics, or exploring multiplayer.
-- **Advancement-Style Toasts & Minecraft Sound FX** — Get instant top-right toast alerts when an agent transitions to `BLOCKED` (`NOTE_BLOCK_BELL`) or `DONE` (`EXPERIENCE_ORB_PICKUP`).
+- **Advancement-Style Toasts & Minecraft Sound FX** — Get instant top-right toast alerts when an agent transitions to `BLOCKED` (`NOTE_BLOCK_BELL`), `ERROR` (lower-pitch bell), or `DONE` (`EXPERIENCE_ORB_PICKUP`).
 - **Clickable `/hc` Chat Commands** — List, spawn, send input, read logs, pin 3D monitors, spawn voxel NPCs, and open any terminal directly from Minecraft chat.
 - **True Terminal Keyboard Forwarding** — Uses Minecraft 26.3's USB HID / SDL3 scancodes (`InputConstants`) so `Esc`, `Ctrl+C`, `Ctrl+D`, `Tab`, `Shift+Tab`, `Alt+<key>`, arrow keys (including DECCKM application cursor mode), and paste work accurately inside `vim` and Claude Code.
 
@@ -114,11 +115,15 @@ MCADE talks to `herdr-core` over its direct local Unix domain socket (`~/.local/
 | **`F10`** | Interact with the **3D Monitor or Voxel Agent NPC** under your crosshair |
 | **`F12`** / **`Right Shift + Esc`** / **`Cmd + W`** | Close the **Herdr ADE** screen *(plain `Esc` passes straight into the terminal for `vim` & Claude Code)* |
 | **`Cmd + 1–9`** | Switch active terminal hotbar slot (`1–9`) |
-| **`Cmd + N`** | Open the **New Terminal / Agent** dialog |
-| **`Cmd + C`** | Copy the visible terminal screen text to clipboard |
+| **`Cmd + Left / Right`** | Cycle previous / next live terminal |
+| **`Cmd + Shift + B`** | Jump directly to the next `BLOCKED` or `ERROR` agent (also clickable `!N` hotbar pill) |
+| **`Cmd + D`** | Toggle 2-pane horizontal **Split Pane** view |
+| **`Cmd + N`** | Open the **New Terminal / Agent** dialog (tagged with `herdr.space` & `where`) |
+| **`Cmd + C`** | Copy the selected text (or visible terminal screen if nothing is selected) |
 | **`Cmd + V`** | Paste clipboard into the terminal (supports bracketed paste) |
 | **`Cmd + =`** / **`Cmd + -`** / **`Cmd + 0`** | Zoom terminal font in, out, or reset to `100%` (reflows `cols×rows` live) |
-| **`Shift + PgUp / PgDn`** / **Mouse Wheel** | Scroll terminal history buffer |
+| **Click / Drag / Wheel** | Forward SGR mouse events to TUI apps (`?1000/?1002/?1003/?1006`), or drag to select text *(hold `Shift` to force local selection)* |
+| **`Shift + PgUp / PgDn`** / **Mouse Wheel** | Scroll terminal history buffer (click `↓ Bottom` badge to snap back) |
 
 > All keybinds (`F8`, `F9`, `F10`) can be rebound under **Options → Controls → Key Binds → Herdr ADE**.
 
@@ -138,6 +143,7 @@ MCADE talks to `herdr-core` over its direct local Unix domain socket (`~/.local/
 | `/hc unpin` | Remove the targeted 3D monitor/NPC (or nearest within 8 blocks) |
 | `/hc unpin all` | Clear all 3D anchors in the current world/server |
 | `/hc run <command>` | Spawn a new persistent background terminal or agent via `hc` |
+| `/hc space new <name> [folder]` | Create a new space (optionally bound to a folder path) |
 | `/hc send <id> <text>` | Send text and Enter to a terminal |
 | `/hc read <id>` | Print the last 12 lines of a terminal directly into Minecraft chat |
 | `/hc kill <id>` | Terminate a terminal session |

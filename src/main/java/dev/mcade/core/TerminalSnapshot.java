@@ -25,6 +25,8 @@ public final class TerminalSnapshot {
     public final boolean altScreen;
     public final boolean bracketedPaste;
     public final boolean applicationCursor;
+    public final int mouseMode; // 0=off, 1000=normal, 1002=button, 1003=any
+    public final boolean sgrMouse;
     public final String title;
     public final int defaultFg;
     public final int defaultBg;
@@ -41,6 +43,8 @@ public final class TerminalSnapshot {
             boolean altScreen,
             boolean bracketedPaste,
             boolean applicationCursor,
+            int mouseMode,
+            boolean sgrMouse,
             String title,
             int defaultFg,
             int defaultBg,
@@ -56,6 +60,8 @@ public final class TerminalSnapshot {
         this.altScreen = altScreen;
         this.bracketedPaste = bracketedPaste;
         this.applicationCursor = applicationCursor;
+        this.mouseMode = mouseMode;
+        this.sgrMouse = sgrMouse;
         this.title = title;
         this.defaultFg = defaultFg;
         this.defaultBg = defaultBg;
@@ -76,6 +82,29 @@ public final class TerminalSnapshot {
         for (int i = 0; i < lines.length; i++) {
             if (i > 0) sb.append('\n');
             sb.append(lineText(i));
+        }
+        return sb.toString();
+    }
+
+    public String extractSelection(int r1, int c1, int r2, int c2) {
+        if (lines.length == 0) return "";
+        if (r1 > r2 || (r1 == r2 && c1 > c2)) {
+            int tr = r1, tc = c1;
+            r1 = r2; c1 = c2;
+            r2 = tr; c2 = tc;
+        }
+        r1 = Math.max(0, Math.min(lines.length - 1, r1));
+        r2 = Math.max(0, Math.min(lines.length - 1, r2));
+        StringBuilder sb = new StringBuilder();
+        for (int r = r1; r <= r2; r++) {
+            if (r > r1) sb.append('\n');
+            int[] cps = lines[r].codePoints;
+            int sc = (r == r1) ? Math.max(0, Math.min(cps.length, c1)) : 0;
+            int ec = (r == r2) ? Math.max(0, Math.min(cps.length, c2 + 1)) : cps.length;
+            while (ec > sc && cps[ec - 1] == ' ') ec--;
+            if (ec > sc) {
+                sb.append(new String(cps, sc, ec - sc));
+            }
         }
         return sb.toString();
     }

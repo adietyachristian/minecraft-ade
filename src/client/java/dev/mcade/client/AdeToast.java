@@ -29,20 +29,21 @@ public final class AdeToast {
 
     public static void push(StatusNotification n) {
         boolean blocked = n.current() == AgentState.BLOCKED;
-        String title = blocked ? "Agent Blocked!" : "Agent Done!";
+        boolean error = n.current() == AgentState.ERROR;
+        String title = blocked ? "Agent Blocked!" : (error ? "Agent Error!" : "Agent Done!");
         String msg = n.terminal().agentMsg();
         String name = n.terminal().shortLabel();
         String subtitle = (msg != null && !msg.isBlank()) ? name + ": " + msg : name + " (" + n.terminal().address() + ")";
-        int color = blocked ? McStyle.TEXT_REDSTONE : McStyle.TEXT_EMERALD;
-        String icon = blocked ? "!" : "✓";
+        int color = blocked ? McStyle.TEXT_REDSTONE : (error ? 0xFFFF5555 : McStyle.TEXT_EMERALD);
+        String icon = blocked ? "!" : (error ? "✖" : "✓");
 
         Minecraft mc = Minecraft.getInstance();
         mc.execute(() -> {
             synchronized (QUEUE) {
                 QUEUE.addLast(new Entry(title, subtitle, color, icon));
             }
-            if (blocked) {
-                mc.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.NOTE_BLOCK_BELL.value(), 1.25f));
+            if (blocked || error) {
+                mc.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.NOTE_BLOCK_BELL.value(), error ? 0.85f : 1.25f));
             } else {
                 mc.getSoundManager().play(SimpleSoundInstance.forUI(SoundEvents.EXPERIENCE_ORB_PICKUP, 1.0f));
             }

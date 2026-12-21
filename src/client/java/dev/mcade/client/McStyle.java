@@ -92,6 +92,7 @@ public final class McStyle {
     public static int stateColor(AgentState state) {
         return switch (state) {
             case BLOCKED -> TEXT_REDSTONE;
+            case ERROR -> 0xFFFF5555;
             case WORKING -> TEXT_DIAMOND;
             case DONE -> TEXT_EMERALD;
             case IDLE -> TEXT_MUTED;
@@ -102,6 +103,7 @@ public final class McStyle {
     public static String stateGlyph(AgentState state, long nowMs) {
         return switch (state) {
             case BLOCKED -> "!";
+            case ERROR -> "✖";
             case WORKING -> SPINNER[(int) ((nowMs / 150L) % SPINNER.length)];
             case DONE -> "✓";
             case IDLE -> "·";

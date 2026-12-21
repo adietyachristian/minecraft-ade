@@ -129,6 +129,8 @@ public final class TerminalEmulator {
     private boolean applicationCursor = false;
     private boolean bracketedPaste = false;
     private boolean originMode = false;
+    private int mouseMode = 0; // 0, 1000, 1002, 1003
+    private boolean sgrMouse = false;
 
     private int savedRow = 0, savedCol = 0;
     private int savedFg = TerminalCell.DEFAULT_FG, savedBg = TerminalCell.DEFAULT_BG;
@@ -195,6 +197,14 @@ public final class TerminalEmulator {
         return bracketedPaste;
     }
 
+    public synchronized int getMouseMode() {
+        return mouseMode;
+    }
+
+    public synchronized boolean isSgrMouse() {
+        return sgrMouse;
+    }
+
     public boolean consumeDirty() {
         boolean d = dirty;
         dirty = false;
@@ -221,6 +231,8 @@ public final class TerminalEmulator {
         applicationCursor = false;
         bracketedPaste = false;
         originMode = false;
+        mouseMode = 0;
+        sgrMouse = false;
         scrollTop = 0;
         scrollBottom = rows - 1;
         curFg = TerminalCell.DEFAULT_FG;
@@ -664,6 +676,8 @@ public final class TerminalEmulator {
             case 25 -> cursorVisible = enable;
             case 47, 1047 -> switchAltScreen(enable, false);
             case 1049 -> switchAltScreen(enable, true);
+            case 1000, 1002, 1003 -> mouseMode = enable ? mode : (mouseMode == mode ? 0 : mouseMode);
+            case 1006 -> sgrMouse = enable;
             case 2004 -> bracketedPaste = enable;
             default -> {}
         }
@@ -1039,6 +1053,7 @@ public final class TerminalEmulator {
                 visibleCursorRow, cursorCol, cursorVisible && offset == 0,
                 offset, scrollback.size(),
                 usingAltScreen, bracketedPaste, applicationCursor,
+                mouseMode, sgrMouse,
                 title, TerminalCell.DEFAULT_FG, TerminalCell.DEFAULT_BG,
                 out
         );

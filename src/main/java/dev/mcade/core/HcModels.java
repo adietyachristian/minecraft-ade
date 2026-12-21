@@ -8,6 +8,7 @@ public final class HcModels {
     public enum AgentState {
         WORKING,
         BLOCKED,
+        ERROR,
         DONE,
         IDLE,
         UNKNOWN;
@@ -17,6 +18,7 @@ public final class HcModels {
             return switch (raw.toLowerCase()) {
                 case "working" -> WORKING;
                 case "blocked" -> BLOCKED;
+                case "error" -> ERROR;
                 case "done" -> DONE;
                 case "idle" -> IDLE;
                 default -> UNKNOWN;
@@ -27,6 +29,7 @@ public final class HcModels {
             return switch (this) {
                 case WORKING -> "WORK";
                 case BLOCKED -> "BLKD";
+                case ERROR -> "ERR";
                 case DONE -> "DONE";
                 case IDLE -> "IDLE";
                 case UNKNOWN -> "LIVE";
@@ -49,12 +52,20 @@ public final class HcModels {
             String spaceId,
             String tabId,
             String where,
+            String parent,
+            long turn,
+            long seenTurn,
             Integer exitCode,
             long statusMs,
+            long workingSinceMs,
             long createdMs
     ) {
         public boolean isLive() {
             return "live".equalsIgnoreCase(state);
+        }
+
+        public boolean isSubAgent() {
+            return parent != null && !parent.isBlank();
         }
 
         public String topic() {
@@ -93,6 +104,25 @@ public final class HcModels {
         public String effectiveCwd() {
             return (foregroundCwd != null && !foregroundCwd.isBlank()) ? foregroundCwd : (cwd != null ? cwd : "");
         }
+
+        public String whereSpaceName() {
+            if (where != null && !where.isBlank()) {
+                int slash = where.indexOf(" / ");
+                return slash > 0 ? where.substring(0, slash).trim() : where.trim();
+            }
+            return "";
+        }
+
+        public String elapsedLabel(long nowMs) {
+            long start = agentState == AgentState.WORKING ? (workingSinceMs > 0 ? workingSinceMs : statusMs) : 0L;
+            if (start <= 0L || nowMs <= start) return "";
+            long sec = (nowMs - start) / 1000L;
+            if (sec < 60) return sec + "s";
+            long min = sec / 60;
+            if (min < 60) return min + "m" + (sec % 60 < 10 ? "0" : "") + (sec % 60) + "s";
+            long hr = min / 60;
+            return hr + "h" + (min % 60) + "m";
+        }
     }
 
     public record SpaceInfo(
@@ -115,8 +145,24 @@ public final class HcModels {
     public record TabInfo(
             String id,
             String name,
-            String spaceId
+            String spaceId,
+            boolean settled
     ) {}
+
+    public record RecentWorkspace(
+            String name,
+            String folder
+    ) {
+        public String displayName() {
+            if (name != null && !name.isBlank()) return name;
+            if (folder != null && !folder.isBlank()) {
+                String cleaned = folder.endsWith("/") && folder.length() > 1 ? folder.substring(0, folder.length() - 1) : folder;
+                int idx = cleaned.lastIndexOf('/');
+                return idx >= 0 ? cleaned.substring(idx + 1) : cleaned;
+            }
+            return "";
+        }
+    }
 
     public record StatusNotification(
             TerminalInfo terminal,

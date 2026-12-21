@@ -98,4 +98,35 @@ class TerminalEmulatorTest {
         emu.feedText("\u001b^SECRET\u001b\\\u001bXIGNORED\u001b\\\u001bP1$r0m\u001b\\\u001b[=5;1uAFTER");
         assertEquals("BEFORE AFTER", emu.snapshot().lineText(0));
     }
+
+    @Test
+    void tracksMouseModeAndSgrMouse() {
+        TerminalEmulator emu = new TerminalEmulator(40, 6);
+        assertEquals(0, emu.getMouseMode());
+        assertFalse(emu.isSgrMouse());
+        emu.feedText("\u001b[?1000h\u001b[?1006h");
+        assertEquals(1000, emu.getMouseMode());
+        assertTrue(emu.isSgrMouse());
+        assertEquals(1000, emu.snapshot().mouseMode);
+        assertTrue(emu.snapshot().sgrMouse);
+        emu.feedText("\u001b[?1002h");
+        assertEquals(1002, emu.getMouseMode());
+        // Disabling 1000 should not clear active 1002
+        emu.feedText("\u001b[?1000l");
+        assertEquals(1002, emu.getMouseMode());
+        emu.feedText("\u001b[?1002l\u001b[?1006l");
+        assertEquals(0, emu.getMouseMode());
+        assertFalse(emu.isSgrMouse());
+    }
+
+    @Test
+    void extractsForwardAndReversedSelections() {
+        TerminalEmulator emu = new TerminalEmulator(20, 4);
+        emu.feedText("Hello world\r\nSecond line\r\nThird line");
+        TerminalSnapshot snap = emu.snapshot();
+        assertEquals("world", snap.extractSelection(0, 6, 0, 10));
+        assertEquals("world", snap.extractSelection(0, 10, 0, 6));
+        assertEquals("world\nSecond line\nThi", snap.extractSelection(0, 6, 2, 2));
+        assertEquals("world\nSecond line\nThi", snap.extractSelection(2, 2, 0, 6));
+    }
 }

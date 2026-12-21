@@ -73,7 +73,8 @@ public final class AdeHud {
                     g.text(font, glyph, x + 7, ry, col, true);
                     String name = McStyle.clip(font, t.shortLabel(), w - 50);
                     g.text(font, name, x + 17, ry, McStyle.TEXT_WHITE, false);
-                    String st = t.agentState().label();
+                    String elapsed = t.elapsedLabel(now);
+                    String st = elapsed.isEmpty() ? t.agentState().label() : elapsed;
                     g.text(font, st, x + w - font.width(st) - 6, ry, col, false);
                 }
             }

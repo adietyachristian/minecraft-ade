@@ -3,22 +3,29 @@ package dev.mcade.core;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import dev.mcade.core.HcModels.AgentState;
+import dev.mcade.core.HcModels.RecentWorkspace;
 import dev.mcade.core.HcModels.SpaceInfo;
 import dev.mcade.core.HcModels.StatusNotification;
 import dev.mcade.core.HcModels.TabInfo;
 import dev.mcade.core.HcModels.TerminalInfo;
 
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.*;
 import java.util.concurrent.*;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
 
 /**
  * High-level stateful manager around {@link HcFramedClient}.
- * Tracks terminals, Herdr spaces/tabs (from doc "herdr-app"), agent state transitions,
- * and the currently attached live PTY stream.
+ * Tracks terminals, Herdr spaces/tabs (with accurate resolved names, settled flags, and seen/turn sync),
+ * sub-agent hierarchy, working durations, recent workspaces, primary + split secondary streams,
+ * and background 3D monitor streams.
  */
 public final class HcManager {
     private static final int DEFAULT_COLS = 100;
@@ -47,18 +54,30 @@ public final class HcManager {
 
     private final ConcurrentHashMap<String, TerminalInfo> terminals = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, AgentState> lastStates = new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<String, Long> workingSinceMap = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<String, MonitorStream> monitorStreams = new ConcurrentHashMap<>();
-    private volatile List<SpaceInfo> spaces = List.of();
+    private final CopyOnWriteArrayList<SpaceInfo> customSpaces = new CopyOnWriteArrayList<>();
+
+    private volatile List<SpaceInfo> rawSpaces = List.of();
     private volatile Map<String, TabInfo> tabs = Map.of();
+    private volatile Set<String> settledTabIds = Set.of();
+    private volatile List<RecentWorkspace> recentWorkspaces = List.of();
 
     private volatile HcFramedClient client;
     private volatile boolean connected = false;
     private volatile String lastError = "";
     private volatile String serverVersion = "";
 
+    // Primary interactive pane
     private volatile int attachedChannel = -1;
     private volatile String attachedAddress = null;
     private volatile TerminalEmulator emulator = new TerminalEmulator(DEFAULT_COLS, DEFAULT_ROWS, this::sendAutoInputQuiet);
+
+    // Secondary interactive pane (for split view)
+    private volatile int secondaryChannel = -1;
+    private volatile String secondaryAddress = null;
+    private volatile TerminalEmulator secondaryEmulator = new TerminalEmulator(60, DEFAULT_ROWS, this::sendSecondaryAutoInputQuiet);
+
     private final AtomicBoolean reconnecting = new AtomicBoolean(false);
     private final AtomicBoolean started = new AtomicBoolean(false);
 
@@ -75,6 +94,7 @@ public final class HcManager {
 
     public void start() {
         if (!started.compareAndSet(false, true)) return;
+        loadHerdrViewMetadata();
         scheduler.scheduleAtFixedRate(this::ensureConnected, 0, 3, TimeUnit.SECONDS);
     }
 
@@ -87,27 +107,226 @@ public final class HcManager {
         if (c != null) c.close();
     }
 
+    public boolean isConnected() {
+        return connected && client != null && !client.isClosed();
+    }
+
+    public String getLastError() {
+        return lastError;
+    }
+
+    public String getServerVersion() {
+        return serverVersion;
+    }
+
+    public String getAttachedAddress() {
+        return attachedAddress;
+    }
+
+    public String getSecondaryAddress() {
+        return secondaryAddress;
+    }
+
+    public TerminalEmulator getEmulator() {
+        return emulator;
+    }
+
+    public TerminalEmulator getSecondaryEmulator() {
+        return secondaryEmulator;
+    }
+
     /**
-     * Returns the best live {@link TerminalEmulator} for a 3D monitor showing {@code address}:
-     * reuses the active AdeScreen stream if attached, otherwise uses the background monitor stream.
+     * Returns the best live {@link TerminalEmulator} for a 3D monitor showing {@code address}.
      */
     public TerminalEmulator getEmulatorFor(String address) {
         if (address == null || address.isBlank()) return null;
-        if (address.equals(this.attachedAddress)) {
-            return this.emulator;
-        }
+        if (address.equals(this.attachedAddress)) return this.emulator;
+        if (address.equals(this.secondaryAddress)) return this.secondaryEmulator;
         MonitorStream ms = monitorStreams.get(address);
         return ms != null ? ms.emulator : null;
     }
 
+    public List<TerminalInfo> getTerminals() {
+        List<TerminalInfo> list = new ArrayList<>(terminals.values());
+        list.sort((a, b) -> {
+            int liveCmp = Boolean.compare(b.isLive(), a.isLive());
+            if (liveCmp != 0) return liveCmp;
+            int rankA = stateRank(a.agentState());
+            int rankB = stateRank(b.agentState());
+            if (rankA != rankB) return Integer.compare(rankA, rankB);
+            return Long.compare(b.createdMs(), a.createdMs());
+        });
+        return list;
+    }
+
+    private static int stateRank(AgentState s) {
+        return switch (s) {
+            case BLOCKED -> 0;
+            case ERROR -> 1;
+            case WORKING -> 2;
+            case DONE -> 3;
+            case IDLE -> 4;
+            case UNKNOWN -> 5;
+        };
+    }
+
+    public TerminalInfo getTerminal(String address) {
+        return address == null ? null : terminals.get(address);
+    }
+
+    public List<RecentWorkspace> getRecentWorkspaces() {
+        if (!recentWorkspaces.isEmpty()) return recentWorkspaces;
+        // Fallback: derive unique folders from known terminals
+        LinkedHashMap<String, RecentWorkspace> seen = new LinkedHashMap<>();
+        for (TerminalInfo t : getTerminals()) {
+            String f = t.effectiveCwd();
+            if (!f.isBlank() && !seen.containsKey(f)) {
+                seen.put(f, new RecentWorkspace(t.shortFolder(), f));
+            }
+        }
+        return new ArrayList<>(seen.values());
+    }
+
     /**
-     * Keeps lightweight read-only background streams attached for all terminals pinned as 3D monitors.
+     * Resolves spaces using Herdr's own naming rule:
+     * explicit space name -> terminal `where` prefix before " / " -> terminal folder -> space folder -> id.
      */
+    public List<SpaceInfo> getSpaces() {
+        List<SpaceInfo> combined = new ArrayList<>();
+        Set<String> ids = new HashSet<>();
+        for (SpaceInfo sp : rawSpaces) {
+            String resolvedName = resolveSpaceName(sp);
+            combined.add(new SpaceInfo(sp.id(), resolvedName, sp.folder(), sp.tabIds()));
+            ids.add(sp.id());
+        }
+        for (SpaceInfo sp : customSpaces) {
+            if (!ids.contains(sp.id())) {
+                combined.add(sp);
+                ids.add(sp.id());
+            }
+        }
+        return combined;
+    }
+
+    public String resolveSpaceName(SpaceInfo sp) {
+        if (sp.name() != null && !sp.name().isBlank()) return sp.name();
+        // Look at live terminals assigned to this space for the real `where` label prefix (matches herdr-app ls!)
+        for (TerminalInfo t : terminals.values()) {
+            if (sp.id().equals(t.spaceId())) {
+                String w = t.whereSpaceName();
+                if (!w.isBlank()) return w;
+            }
+        }
+        for (TerminalInfo t : terminals.values()) {
+            if (sp.id().equals(t.spaceId())) {
+                String f = t.shortFolder();
+                if (!f.isBlank()) return f;
+            }
+        }
+        return sp.displayName();
+    }
+
+    public SpaceInfo findSpace(String spaceId) {
+        if (spaceId == null || spaceId.isBlank()) return null;
+        for (SpaceInfo sp : getSpaces()) {
+            if (sp.id().equals(spaceId)) return sp;
+        }
+        return null;
+    }
+
+    public SpaceInfo createSpace(String name, String folder) {
+        String id = "mc-" + UUID.randomUUID().toString().substring(0, 8);
+        SpaceInfo sp = new SpaceInfo(id, name, folder == null ? "" : folder, List.of());
+        customSpaces.add(sp);
+        notifyStateChanged();
+        return sp;
+    }
+
+    public TabInfo getTab(String tabId) {
+        return tabId == null ? null : tabs.get(tabId);
+    }
+
+    public boolean isSettled(TerminalInfo t) {
+        if (t == null || t.tabId().isEmpty()) return false;
+        if (t.agentState() == AgentState.BLOCKED || t.agentState() == AgentState.ERROR || t.agentState() == AgentState.WORKING) {
+            return false; // active/urgent tabs auto-surface just like Herdr
+        }
+        TabInfo tab = tabs.get(t.tabId());
+        return (tab != null && tab.settled()) || settledTabIds.contains(t.tabId());
+    }
+
+    public int countByState(AgentState state) {
+        int n = 0;
+        for (TerminalInfo t : terminals.values()) {
+            if (t.isLive() && t.agentState() == state) n++;
+        }
+        return n;
+    }
+
+    public String findNextUrgent(String current) {
+        List<TerminalInfo> list = getTerminals().stream()
+                .filter(t -> t.isLive() && (t.agentState() == AgentState.BLOCKED || t.agentState() == AgentState.ERROR))
+                .toList();
+        if (list.isEmpty()) return null;
+        int idx = -1;
+        for (int i = 0; i < list.size(); i++) {
+            if (list.get(i).address().equals(current)) {
+                idx = i;
+                break;
+            }
+        }
+        return list.get((idx + 1) % list.size()).address();
+    }
+
+    public String cycleTerminal(List<TerminalInfo> visible, String current, int delta) {
+        List<TerminalInfo> live = visible.stream().filter(TerminalInfo::isLive).toList();
+        if (live.isEmpty()) return null;
+        int idx = 0;
+        for (int i = 0; i < live.size(); i++) {
+            if (live.get(i).address().equals(current)) {
+                idx = i;
+                break;
+            }
+        }
+        int next = (idx + delta) % live.size();
+        if (next < 0) next += live.size();
+        return live.get(next).address();
+    }
+
+    /**
+     * Marks a DONE terminal as seen in herdr-core (sets label {@code herdr.seen = turn})
+     * so both MCADE and Herdr desktop app agree that it is now IDLE.
+     */
+    public void markSeen(String address) {
+        TerminalInfo t = getTerminal(address);
+        HcFramedClient c = this.client;
+        if (t == null || c == null || c.isClosed()) return;
+        if (t.turn() <= 0 || t.seenTurn() >= t.turn()) return;
+        if (t.agentState() != AgentState.DONE) return;
+
+        // Optimistically update local record
+        TerminalInfo updated = new TerminalInfo(
+                t.address(), t.name(), t.title(), t.cwd(), t.foregroundCwd(),
+                t.state(), AgentState.IDLE, t.agentApp(), t.agentMsg(),
+                t.cols(), t.rows(), t.spaceId(), t.tabId(), t.where(), t.parent(),
+                t.turn(), t.turn(), t.exitCode(), t.statusMs(), 0L, t.createdMs()
+        );
+        terminals.put(address, updated);
+        lastStates.put(address, AgentState.IDLE);
+        notifyStateChanged();
+
+        JsonObject p = new JsonObject();
+        p.addProperty("terminal", address);
+        JsonObject labels = new JsonObject();
+        labels.addProperty("herdr.seen", String.valueOf(t.turn()));
+        p.add("labels", labels);
+        c.call("terminal.label", p);
+    }
+
     public void syncMonitorStreams(Set<String> wantedAddresses) {
         Set<String> wanted = wantedAddresses == null ? Set.of() : wantedAddresses;
         HcFramedClient c = this.client;
 
-        // Close streams no longer pinned
         for (Iterator<Map.Entry<String, MonitorStream>> it = monitorStreams.entrySet().iterator(); it.hasNext(); ) {
             Map.Entry<String, MonitorStream> e = it.next();
             if (!wanted.contains(e.getKey())) {
@@ -125,7 +344,7 @@ public final class HcManager {
         long now = System.currentTimeMillis();
 
         for (String addr : wanted) {
-            if (addr == null || addr.isBlank() || addr.equals(this.attachedAddress)) continue;
+            if (addr == null || addr.isBlank() || addr.equals(this.attachedAddress) || addr.equals(this.secondaryAddress)) continue;
             MonitorStream ms = monitorStreams.computeIfAbsent(addr, MonitorStream::new);
             if (ms.channel >= 0 || ms.attaching || (now - ms.lastAttemptMs) < 5000L) continue;
             TerminalInfo info = terminals.get(addr);
@@ -147,7 +366,6 @@ public final class HcManager {
                 }
                 @Override
                 public void onResize(int newCols, int newRows) {
-                    // Keep monitor grid bounded for crisp 3D display
                     ms.emulator.resize(Math.min(MONITOR_COLS, Math.max(20, newCols)),
                             Math.min(MONITOR_ROWS, Math.max(6, newRows)));
                 }
@@ -160,7 +378,6 @@ public final class HcManager {
             c.callAndAttach(params, handler).whenComplete((res, err) -> {
                 ms.attaching = false;
                 if (err != null || res == null || !res.has("channel")) {
-                    // Fallback: snapshot via terminal.read so monitor still displays latest screen
                     readLines(addr, MONITOR_ROWS).thenAccept(text -> {
                         if (text != null && !text.isBlank()) {
                             ms.emulator.reset();
@@ -180,69 +397,6 @@ public final class HcManager {
         }
     }
 
-    public boolean isConnected() {
-        return connected && client != null && !client.isClosed();
-    }
-
-    public String getLastError() {
-        return lastError;
-    }
-
-    public String getServerVersion() {
-        return serverVersion;
-    }
-
-    public String getAttachedAddress() {
-        return attachedAddress;
-    }
-
-    public TerminalEmulator getEmulator() {
-        return emulator;
-    }
-
-    public List<TerminalInfo> getTerminals() {
-        List<TerminalInfo> list = new ArrayList<>(terminals.values());
-        list.sort((a, b) -> {
-            int liveCmp = Boolean.compare(b.isLive(), a.isLive());
-            if (liveCmp != 0) return liveCmp;
-            int rankA = stateRank(a.agentState());
-            int rankB = stateRank(b.agentState());
-            if (rankA != rankB) return Integer.compare(rankA, rankB);
-            return Long.compare(b.createdMs(), a.createdMs());
-        });
-        return list;
-    }
-
-    private static int stateRank(AgentState s) {
-        return switch (s) {
-            case BLOCKED -> 0;
-            case WORKING -> 1;
-            case DONE -> 2;
-            case IDLE -> 3;
-            case UNKNOWN -> 4;
-        };
-    }
-
-    public TerminalInfo getTerminal(String address) {
-        return address == null ? null : terminals.get(address);
-    }
-
-    public List<SpaceInfo> getSpaces() {
-        return spaces;
-    }
-
-    public TabInfo getTab(String tabId) {
-        return tabId == null ? null : tabs.get(tabId);
-    }
-
-    public int countByState(AgentState state) {
-        int n = 0;
-        for (TerminalInfo t : terminals.values()) {
-            if (t.isLive() && t.agentState() == state) n++;
-        }
-        return n;
-    }
-
     private void ensureConnected() {
         if (isConnected()) return;
         if (!reconnecting.compareAndSet(false, true)) return;
@@ -253,7 +407,6 @@ public final class HcManager {
             this.connected = true;
             this.lastError = "";
 
-            // Subscribe to live events + herdr-app document
             JsonObject subParams = new JsonObject();
             JsonArray docs = new JsonArray();
             docs.add("herdr-app");
@@ -262,7 +415,6 @@ public final class HcManager {
                 if (res != null) applySubscribeSnapshot(res);
             });
 
-            // Also fetch initial terminal list & herdr-app doc explicitly
             refreshNow();
             notifyStateChanged();
         } catch (Throwable t) {
@@ -275,6 +427,7 @@ public final class HcManager {
     }
 
     public void refreshNow() {
+        loadHerdrViewMetadata();
         HcFramedClient c = this.client;
         if (c == null || c.isClosed()) {
             ensureConnected();
@@ -306,9 +459,51 @@ public final class HcManager {
         });
     }
 
+    /**
+     * Reads optional local Herdr UI metadata (`~/.config/herdr-app/shared.json` & `view.json`)
+     * for recent workspaces and settled tabs. Safe no-op when absent.
+     */
+    private void loadHerdrViewMetadata() {
+        String home = System.getProperty("user.home", "");
+        if (home.isBlank()) return;
+        Path appDir = Path.of(home, ".config", "herdr-app");
+        try {
+            Path viewFile = appDir.resolve("view.json");
+            if (Files.exists(viewFile)) {
+                JsonObject obj = JsonParser.parseString(Files.readString(viewFile, StandardCharsets.UTF_8)).getAsJsonObject();
+                Set<String> settled = new HashSet<>();
+                if (obj.has("settled") && obj.get("settled").isJsonObject()) {
+                    for (Map.Entry<String, JsonElement> e : obj.getAsJsonObject("settled").entrySet()) {
+                        settled.add(e.getKey());
+                    }
+                }
+                this.settledTabIds = settled;
+            }
+        } catch (Exception ignored) {}
+
+        try {
+            Path sharedFile = appDir.resolve("shared.json");
+            if (Files.exists(sharedFile)) {
+                JsonObject obj = JsonParser.parseString(Files.readString(sharedFile, StandardCharsets.UTF_8)).getAsJsonObject();
+                List<RecentWorkspace> recents = new ArrayList<>();
+                if (obj.has("recent") && obj.get("recent").isJsonArray()) {
+                    for (JsonElement el : obj.getAsJsonArray("recent")) {
+                        if (!el.isJsonObject()) continue;
+                        JsonObject ro = el.getAsJsonObject();
+                        String n = str(ro, "name", "");
+                        String f = str(ro, "folder", "");
+                        if (!f.isBlank()) recents.add(new RecentWorkspace(n, f));
+                    }
+                }
+                this.recentWorkspaces = recents;
+            }
+        } catch (Exception ignored) {}
+    }
+
     private void onDisconnect(Throwable cause) {
         this.connected = false;
         this.attachedChannel = -1;
+        this.secondaryChannel = -1;
         for (MonitorStream ms : monitorStreams.values()) {
             ms.channel = -1;
             ms.attaching = false;
@@ -332,9 +527,14 @@ public final class HcManager {
             if (!addr.isEmpty()) {
                 terminals.remove(addr);
                 lastStates.remove(addr);
+                workingSinceMap.remove(addr);
                 if (addr.equals(attachedAddress)) {
                     attachedAddress = null;
                     attachedChannel = -1;
+                }
+                if (addr.equals(secondaryAddress)) {
+                    secondaryAddress = null;
+                    secondaryChannel = -1;
                 }
                 notifyStateChanged();
             }
@@ -382,7 +582,9 @@ public final class HcManager {
         AgentState prev = lastStates.put(info.address(), info.agentState());
         terminals.put(info.address(), info);
         if (allowNotify && prev != null && prev != info.agentState()) {
-            if (info.agentState() == AgentState.BLOCKED || info.agentState() == AgentState.DONE) {
+            if (info.agentState() == AgentState.BLOCKED
+                    || info.agentState() == AgentState.ERROR
+                    || info.agentState() == AgentState.DONE) {
                 Consumer<StatusNotification> listener = this.notificationListener;
                 if (listener != null) {
                     listener.accept(new StatusNotification(info, prev, info.agentState()));
@@ -408,9 +610,10 @@ public final class HcManager {
                     JsonObject to = te.getAsJsonObject();
                     String tid = str(to, "id", "");
                     String tname = str(to, "name", "");
+                    boolean settled = to.has("settled") && !to.get("settled").isJsonNull() && to.get("settled").getAsBoolean();
                     if (!tid.isEmpty()) {
                         tabIds.add(tid);
-                        parsedTabs.put(tid, new TabInfo(tid, tname, id));
+                        parsedTabs.put(tid, new TabInfo(tid, tname, id, settled));
                     }
                 }
             }
@@ -418,11 +621,11 @@ public final class HcManager {
                 parsedSpaces.add(new SpaceInfo(id, name, folder, tabIds));
             }
         }
-        this.spaces = parsedSpaces;
+        this.rawSpaces = parsedSpaces;
         this.tabs = parsedTabs;
     }
 
-    private static TerminalInfo parseTerminal(JsonObject o) {
+    private TerminalInfo parseTerminal(JsonObject o) {
         String addr = str(o, "address", "");
         if (addr.isEmpty()) return null;
         String name = str(o, "name", null);
@@ -433,17 +636,17 @@ public final class HcManager {
             fgCwd = str(o.getAsJsonObject("foreground"), "cwd", "");
         }
         String state = str(o, "state", "live");
-        AgentState agentState = AgentState.UNKNOWN;
+        AgentState rawState = AgentState.UNKNOWN;
         String agentApp = "";
         String agentMsg = "";
         if (o.has("status") && o.get("status").isJsonObject()) {
             JsonObject st = o.getAsJsonObject("status");
-            agentState = AgentState.parse(str(st, "state", ""));
+            rawState = AgentState.parse(str(st, "state", ""));
             agentApp = str(st, "app", "");
             agentMsg = str(st, "msg", "");
         }
-        int cols = o.has("cols") && !o.get("cols").isJsonNull() ? o.get("cols").getAsInt() : DEFAULT_COLS;
-        int rows = o.has("rows") && !o.get("rows").isJsonNull() ? o.get("rows").getAsInt() : DEFAULT_ROWS;
+        long turn = longVal(o, "turn", 0L);
+        long seenTurn = 0L;
         String spaceId = "";
         String tabId = "";
         String where = "";
@@ -452,29 +655,78 @@ public final class HcManager {
             spaceId = str(lb, "herdr.space", "");
             tabId = str(lb, "herdr.tab", "");
             where = str(lb, "where", "");
+            String seenStr = str(lb, "herdr.seen", "");
+            if (!seenStr.isBlank()) {
+                try { seenTurn = Long.parseLong(seenStr.trim()); } catch (NumberFormatException ignored) {}
+            }
         }
+        // Sync DONE vs IDLE exactly with Herdr: seen DONE turns display as IDLE
+        AgentState effectiveState = (rawState == AgentState.DONE && turn > 0 && seenTurn >= turn)
+                ? AgentState.IDLE
+                : rawState;
+
+        long statusMs = longVal(o, "status_ms", 0L);
+        long workingSinceMs = 0L;
+        if (effectiveState == AgentState.WORKING) {
+            Long prev = workingSinceMap.get(addr);
+            if (prev != null && prev > 0) {
+                workingSinceMs = prev;
+            } else {
+                workingSinceMs = statusMs > 0 ? statusMs : System.currentTimeMillis();
+                workingSinceMap.put(addr, workingSinceMs);
+            }
+        } else {
+            workingSinceMap.remove(addr);
+        }
+
+        String parent = str(o, "parent", "");
+        int cols = o.has("cols") && !o.get("cols").isJsonNull() ? o.get("cols").getAsInt() : DEFAULT_COLS;
+        int rows = o.has("rows") && !o.get("rows").isJsonNull() ? o.get("rows").getAsInt() : DEFAULT_ROWS;
         Integer exitCode = o.has("exit_code") && !o.get("exit_code").isJsonNull() ? o.get("exit_code").getAsInt() : null;
-        long statusMs = o.has("status_ms") && !o.get("status_ms").isJsonNull() ? o.get("status_ms").getAsLong() : 0L;
-        long createdMs = o.has("created_ms") && !o.get("created_ms").isJsonNull() ? o.get("created_ms").getAsLong() : 0L;
-        return new TerminalInfo(addr, name, title, cwd, fgCwd, state, agentState, agentApp, agentMsg, cols, rows, spaceId, tabId, where, exitCode, statusMs, createdMs);
+        long createdMs = longVal(o, "created_ms", 0L);
+        return new TerminalInfo(
+                addr, name, title, cwd, fgCwd, state, effectiveState,
+                agentApp, agentMsg, cols, rows, spaceId, tabId, where,
+                parent, turn, seenTurn, exitCode, statusMs, workingSinceMs, createdMs
+        );
     }
 
     public CompletableFuture<Boolean> attach(String address, int cols, int rows) {
+        return attachSlot(address, cols, rows, true);
+    }
+
+    public CompletableFuture<Boolean> attachSecondary(String address, int cols, int rows) {
+        return attachSlot(address, cols, rows, false);
+    }
+
+    private CompletableFuture<Boolean> attachSlot(String address, int cols, int rows, boolean primary) {
         HcFramedClient c = this.client;
         if (c == null || c.isClosed() || address == null || address.isBlank()) {
             return CompletableFuture.completedFuture(false);
         }
-        if (address.equals(attachedAddress) && attachedChannel >= 0) {
-            resize(cols, rows);
+        String curAddr = primary ? attachedAddress : secondaryAddress;
+        int curCh = primary ? attachedChannel : secondaryChannel;
+        if (address.equals(curAddr) && curCh >= 0) {
+            if (primary) resize(cols, rows);
+            else resizeSecondary(cols, rows);
             return CompletableFuture.completedFuture(true);
         }
-        detach();
+        if (primary) detach();
+        else detachSecondary();
 
         int safeCols = Math.max(20, cols);
         int safeRows = Math.max(6, rows);
-        TerminalEmulator nextEmu = new TerminalEmulator(safeCols, safeRows, this::sendAutoInputQuiet);
-        this.emulator = nextEmu;
-        this.attachedAddress = address;
+        TerminalEmulator nextEmu = new TerminalEmulator(
+                safeCols, safeRows,
+                primary ? this::sendAutoInputQuiet : this::sendSecondaryAutoInputQuiet
+        );
+        if (primary) {
+            this.emulator = nextEmu;
+            this.attachedAddress = address;
+        } else {
+            this.secondaryEmulator = nextEmu;
+            this.secondaryAddress = address;
+        }
 
         JsonObject params = new JsonObject();
         params.addProperty("terminal", address);
@@ -484,18 +736,20 @@ public final class HcManager {
         params.addProperty("observe", false);
         params.addProperty("resize_notifications", true);
 
-        final java.util.concurrent.atomic.AtomicInteger channelRef = new java.util.concurrent.atomic.AtomicInteger(-1);
+        final AtomicInteger channelRef = new AtomicInteger(-1);
         HcFramedClient.StreamHandler handler = new HcFramedClient.StreamHandler() {
             @Override
             public void onData(byte[] data) {
-                if (address.equals(attachedAddress)) {
+                String activeAddr = primary ? attachedAddress : secondaryAddress;
+                if (address.equals(activeAddr)) {
                     nextEmu.feed(data, 0, data.length);
                 }
             }
 
             @Override
             public void onResize(int newCols, int newRows) {
-                if (address.equals(attachedAddress)) {
+                String activeAddr = primary ? attachedAddress : secondaryAddress;
+                if (address.equals(activeAddr)) {
                     nextEmu.resize(newCols, newRows);
                 }
             }
@@ -503,8 +757,11 @@ public final class HcManager {
             @Override
             public void onClose() {
                 int ch = channelRef.get();
-                if (ch >= 0 && ch == attachedChannel) {
+                if (primary && ch >= 0 && ch == attachedChannel) {
                     attachedChannel = -1;
+                    notifyStateChanged();
+                } else if (!primary && ch >= 0 && ch == secondaryChannel) {
+                    secondaryChannel = -1;
                     notifyStateChanged();
                 }
             }
@@ -514,22 +771,22 @@ public final class HcManager {
             if (!res.has("channel")) return false;
             int ch = res.get("channel").getAsInt();
             channelRef.set(ch);
-            if (!address.equals(this.attachedAddress)) {
+            String activeAddr = primary ? attachedAddress : secondaryAddress;
+            if (!address.equals(activeAddr)) {
                 c.unregisterStream(ch);
                 try { c.sendCloseChannel(ch); } catch (IOException ignored) {}
                 return false;
             }
-            this.attachedChannel = ch;
-            try {
-                c.sendFocus(ch, true);
-            } catch (IOException ignored) {}
+            if (primary) this.attachedChannel = ch;
+            else this.secondaryChannel = ch;
+            try { c.sendFocus(ch, true); } catch (IOException ignored) {}
             notifyStateChanged();
             return true;
         }).exceptionally(err -> {
             nextEmu.feedText("\r\n\u001b[31m[mcade] Failed to attach to " + address + ": " + err.getMessage() + "\u001b[0m\r\n");
-            // Fallback: fetch static screen text via terminal.read
             readLines(address, 100).thenAccept(text -> {
-                if (text != null && !text.isEmpty() && address.equals(this.attachedAddress)) {
+                String activeAddr = primary ? attachedAddress : secondaryAddress;
+                if (text != null && !text.isEmpty() && address.equals(activeAddr)) {
                     nextEmu.feedText(text.replace("\n", "\r\n"));
                 }
             });
@@ -541,6 +798,17 @@ public final class HcManager {
         int ch = this.attachedChannel;
         this.attachedChannel = -1;
         this.attachedAddress = null;
+        closeChannelQuiet(ch);
+    }
+
+    public void detachSecondary() {
+        int ch = this.secondaryChannel;
+        this.secondaryChannel = -1;
+        this.secondaryAddress = null;
+        closeChannelQuiet(ch);
+    }
+
+    private void closeChannelQuiet(int ch) {
         HcFramedClient c = this.client;
         if (c != null && !c.isClosed() && ch >= 0) {
             c.unregisterStream(ch);
@@ -549,12 +817,20 @@ public final class HcManager {
     }
 
     public void sendInput(byte[] data) {
+        sendSlotInput(data, true);
+    }
+
+    public void sendSecondaryInput(byte[] data) {
+        sendSlotInput(data, false);
+    }
+
+    private void sendSlotInput(byte[] data, boolean primary) {
         if (data == null || data.length == 0) return;
         HcFramedClient c = this.client;
-        int ch = this.attachedChannel;
+        int ch = primary ? this.attachedChannel : this.secondaryChannel;
         if (c == null || c.isClosed() || ch < 0) return;
         try {
-            emulator.resetScroll();
+            (primary ? emulator : secondaryEmulator).resetScroll();
             c.sendStreamData(ch, data);
         } catch (IOException ignored) {}
     }
@@ -563,25 +839,40 @@ public final class HcManager {
         HcFramedClient c = this.client;
         int ch = this.attachedChannel;
         if (c == null || c.isClosed() || ch < 0) return;
-        try {
-            c.sendAutoInput(ch, data);
-        } catch (IOException ignored) {}
+        try { c.sendAutoInput(ch, data); } catch (IOException ignored) {}
+    }
+
+    private void sendSecondaryAutoInputQuiet(byte[] data) {
+        HcFramedClient c = this.client;
+        int ch = this.secondaryChannel;
+        if (c == null || c.isClosed() || ch < 0) return;
+        try { c.sendAutoInput(ch, data); } catch (IOException ignored) {}
     }
 
     public void resize(int cols, int rows) {
+        resizeSlot(cols, rows, true);
+    }
+
+    public void resizeSecondary(int cols, int rows) {
+        resizeSlot(cols, rows, false);
+    }
+
+    private void resizeSlot(int cols, int rows, boolean primary) {
         int safeCols = Math.max(20, cols);
         int safeRows = Math.max(6, rows);
-        emulator.resize(safeCols, safeRows);
+        (primary ? emulator : secondaryEmulator).resize(safeCols, safeRows);
         HcFramedClient c = this.client;
-        int ch = this.attachedChannel;
+        int ch = primary ? this.attachedChannel : this.secondaryChannel;
         if (c != null && !c.isClosed() && ch >= 0) {
-            try {
-                c.sendResize(ch, safeCols, safeRows);
-            } catch (IOException ignored) {}
+            try { c.sendResize(ch, safeCols, safeRows); } catch (IOException ignored) {}
         }
     }
 
     public CompletableFuture<TerminalInfo> runTerminal(List<String> argv, String cwd, String name, int cols, int rows) {
+        return runTerminal(argv, cwd, name, cols, rows, Map.of());
+    }
+
+    public CompletableFuture<TerminalInfo> runTerminal(List<String> argv, String cwd, String name, int cols, int rows, Map<String, String> labels) {
         HcFramedClient c = this.client;
         if (c == null || c.isClosed()) {
             return CompletableFuture.failedFuture(new IOException("hc not connected"));
@@ -593,6 +884,13 @@ public final class HcManager {
         if (cwd != null && !cwd.isBlank()) p.addProperty("cwd", cwd);
         if (name != null && !name.isBlank()) p.addProperty("name", name);
         p.addProperty("outlive_parent", true);
+        if (labels != null && !labels.isEmpty()) {
+            JsonObject lb = new JsonObject();
+            for (Map.Entry<String, String> e : labels.entrySet()) {
+                if (e.getValue() != null && !e.getValue().isBlank()) lb.addProperty(e.getKey(), e.getValue());
+            }
+            if (!lb.isEmpty()) p.add("labels", lb);
+        }
         JsonObject sz = new JsonObject();
         sz.addProperty("cols", Math.max(20, cols));
         sz.addProperty("rows", Math.max(6, rows));
@@ -661,5 +959,14 @@ public final class HcManager {
         if (!o.has(key) || o.get(key).isJsonNull()) return def;
         JsonElement el = o.get(key);
         return el.isJsonPrimitive() ? el.getAsString() : def;
+    }
+
+    private static long longVal(JsonObject o, String key, long def) {
+        if (!o.has(key) || o.get(key).isJsonNull()) return def;
+        try {
+            return o.get(key).getAsLong();
+        } catch (Exception e) {
+            return def;
+        }
     }
 }
