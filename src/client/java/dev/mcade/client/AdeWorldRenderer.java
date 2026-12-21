@@ -98,9 +98,10 @@ public final class AdeWorldRenderer {
             drawBox(p, vc, hw, -hh - border, 0.02f, hw + border, -hh, 0.032f, 0xFF5A3622);
         });
 
-        // Subtle label on back face so users walking behind know it's the back of the monitor
+        // Subtle label on back face (facing -Z, CCW toward viewer behind monitor)
         pose.pushPose();
-        pose.translate(-0.35f, 0.08f, -0.16f);
+        pose.translate(0.35f, 0.08f, -0.16f);
+        pose.rotateDegrees(Axis.YP, 180f);
         pose.scale(0.012f, -0.012f, 0.012f);
         collector.order(2).submitText(
                 pose, 0f, 0f,
@@ -109,11 +110,12 @@ public final class AdeWorldRenderer {
         );
         pose.popPose();
 
-        // Layer 1: Screen well + header background via submitTextBackground (same pipeline as text!)
+        // Layer 1: Screen well + header background via submitTextBackground
+        // Must use scale(+s, -s, +s) matching vanilla submitNameTag so quads stay CCW (front-facing, never culled!)
         float headerScale = 0.0115f;
         pose.pushPose();
-        pose.translate(hw, hh, 0.018f);
-        pose.scale(-headerScale, -headerScale, headerScale);
+        pose.translate(-hw, hh, 0.02f);
+        pose.scale(headerScale, -headerScale, headerScale);
         float sw = anchor.width() / headerScale;
         float sh = anchor.height() / headerScale;
         float hhScaled = headerH / headerScale;
@@ -141,8 +143,8 @@ public final class AdeWorldRenderer {
         TerminalEmulator emu = hc.getEmulatorFor(anchor.terminalAddress());
         if (emu == null) {
             pose.pushPose();
-            pose.translate(hw - 0.12f, hh - headerH - 0.25f, 0.028f);
-            pose.scale(-0.011f, -0.011f, 0.011f);
+            pose.translate(-hw + 0.12f, hh - headerH - 0.25f, 0.03f);
+            pose.scale(0.011f, -0.011f, 0.011f);
             String msg = hc.isConnected() ? "[mcade] Attaching " + anchor.terminalAddress() + "..." : "[mcade] hc offline — start herdr-core";
             collector.order(2).submitText(
                     pose, 0f, 0f,
@@ -164,8 +166,8 @@ public final class AdeWorldRenderer {
         boolean blinkOn = (now / 530L) % 2 == 0;
 
         pose.pushPose();
-        pose.translate(hw - 0.07f, hh - headerH - 0.05f, 0.028f);
-        pose.scale(-textScale, -textScale, textScale);
+        pose.translate(-hw + 0.07f, hh - headerH - 0.05f, 0.03f);
+        pose.scale(textScale, -textScale, textScale);
 
         float lineStep = lineWorldH / textScale;
         boolean drewAnyText = false;
