@@ -208,7 +208,7 @@ public final class AdeScreen extends Screen {
 
     @Override
     public boolean mouseClicked(MouseButtonEvent event, boolean doubleClick) {
-        if (event.button() == 0) {
+        if (event.button() == InputConstants.MOUSE_BUTTON_LEFT) {
             double mx = event.x();
             double my = event.y();
             for (int i = regions.size() - 1; i >= 0; i--) {
