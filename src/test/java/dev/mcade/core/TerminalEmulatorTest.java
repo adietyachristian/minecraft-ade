@@ -86,4 +86,16 @@ class TerminalEmulatorTest {
         emu.feedText("\u0018\u001b[!p\u001b[?2026l\u001b[32mREADY\u001b[0m");
         assertEquals("READY", emu.snapshot().lineText(0));
     }
+
+    @Test
+    void ignoresKittyGraphicsApcAndPmAndSos() {
+        TerminalEmulator emu = new TerminalEmulator(40, 6);
+        // Simulate Kitty graphics protocol APC split across two chunks (like Claude Code / Ghostty sends)
+        emu.feedText("BEFORE ");
+        emu.feedText("\u001b_Ga=T,f=100,i=1;RWEJUPAgVuAhDuVC9");
+        emu.feedText("Duv/UeOjxFy3A8+820iSfEvARaWJ4=\u001b\\");
+        // Also simulate PM (ESC ^) and SOS (ESC X) and DCS (ESC P)
+        emu.feedText("\u001b^SECRET\u001b\\\u001bXIGNORED\u001b\\\u001bP1$r0m\u001b\\\u001b[=5;1uAFTER");
+        assertEquals("BEFORE AFTER", emu.snapshot().lineText(0));
+    }
 }

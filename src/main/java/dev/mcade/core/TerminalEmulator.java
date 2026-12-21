@@ -377,7 +377,7 @@ public final class TerminalEmulator {
             case DCS_STRING -> {
                 if (cp == 0x1B) {
                     state = State.DCS_ESC;
-                } else if (cp == 0x18 || cp == 0x1A) {
+                } else if (cp == 0x07 || cp == 0x18 || cp == 0x1A) {
                     state = State.GROUND;
                 }
                 return;
@@ -385,6 +385,8 @@ public final class TerminalEmulator {
             case DCS_ESC -> {
                 if (cp == '\\') {
                     state = State.GROUND;
+                } else if (cp == 0x1B) {
+                    state = State.DCS_ESC;
                 } else {
                     state = State.DCS_STRING;
                 }
@@ -435,7 +437,7 @@ public final class TerminalEmulator {
                 }
             }
             case CSI_ENTRY -> {
-                if (cp == '?' || cp == '>' || cp == '!' || cp == '<') {
+                if (cp == '?' || cp == '>' || cp == '!' || cp == '<' || cp == '=') {
                     csiPrivate = (cp == '?');
                     escIntermediate.append((char) cp);
                     state = State.CSI_PARAM;
@@ -480,7 +482,8 @@ public final class TerminalEmulator {
                 oscBuffer.setLength(0);
                 state = State.OSC_STRING;
             }
-            case 'P' -> state = State.DCS_STRING;
+            case 'P', '_', '^', 'X' -> state = State.DCS_STRING; // DCS, APC (Kitty graphics), PM, SOS
+            case '\\' -> state = State.GROUND; // stray ST
             case '7' -> {
                 saveCursor();
                 state = State.GROUND;
@@ -543,9 +546,9 @@ public final class TerminalEmulator {
             return;
         }
 
-        // Ignore secondary/private queries we don't care about except DA
-        if (">".equals(inter)) {
-            if (cmd == 'c' && autoReply != null) {
+        // Ignore secondary/private/Kitty keyboard protocol queries except DA
+        if (">".equals(inter) || "<".equals(inter) || "=".equals(inter)) {
+            if (">".equals(inter) && cmd == 'c' && autoReply != null) {
                 autoReply.accept("\u001b[>0;10;1c".getBytes(StandardCharsets.UTF_8));
             }
             return;
