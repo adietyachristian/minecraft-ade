@@ -23,8 +23,8 @@ import java.util.function.Consumer;
 public final class HcManager {
     private static final int DEFAULT_COLS = 100;
     private static final int DEFAULT_ROWS = 30;
-    private static final int MONITOR_COLS = 64;
-    private static final int MONITOR_ROWS = 20;
+    private static final int MONITOR_COLS = 88;
+    private static final int MONITOR_ROWS = 26;
 
     private static final class MonitorStream {
         final String address;

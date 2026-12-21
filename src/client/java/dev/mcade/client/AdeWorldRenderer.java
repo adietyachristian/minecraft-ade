@@ -76,8 +76,8 @@ public final class AdeWorldRenderer {
 
         float hw = anchor.width() * 0.5f;
         float hh = anchor.height() * 0.5f;
-        float border = 0.08f;
-        float headerH = 0.19f;
+        float border = Math.max(0.06f, Math.min(0.14f, Math.min(anchor.width(), anchor.height()) * 0.03f));
+        float headerH = Math.max(0.16f, Math.min(0.32f, anchor.height() * 0.09f));
         int stateCol = McStyle.stateColor(state);
         int frameCol = targeted ? McStyle.TEXT_GOLD : 0xFF8E5A3C; // Minecraft command-block copper/terracotta frame
         int housingCol = 0xFF342E3F;
@@ -112,7 +112,7 @@ public final class AdeWorldRenderer {
 
         // Layer 1: Screen well + header background via submitTextBackground
         // Must use scale(+s, -s, +s) matching vanilla submitNameTag so quads stay CCW (front-facing, never culled!)
-        float headerScale = 0.0115f;
+        float headerScale = Math.max(0.008f, (headerH * 0.62f) / Math.max(1, font.lineHeight));
         pose.pushPose();
         pose.translate(-hw, hh, 0.02f);
         pose.scale(headerScale, -headerScale, headerScale);
@@ -139,12 +139,13 @@ public final class AdeWorldRenderer {
         );
         pose.popPose();
 
-        // Layer 2: Live VT100/ANSI terminal text surface
+        // Layer 2: Live VT100/ANSI terminal text surface (dynamically scaled to fill the ENTIRE monitor!)
         TerminalEmulator emu = hc.getEmulatorFor(anchor.terminalAddress());
         if (emu == null) {
             pose.pushPose();
             pose.translate(-hw + 0.12f, hh - headerH - 0.25f, 0.03f);
-            pose.scale(0.011f, -0.011f, 0.011f);
+            float msgScale = Math.max(0.011f, anchor.width() * 0.0035f);
+            pose.scale(msgScale, -msgScale, msgScale);
             String msg = hc.isConnected() ? "[mcade] Attaching " + anchor.terminalAddress() + "..." : "[mcade] hc offline — start herdr-core";
             collector.order(2).submitText(
                     pose, 0f, 0f,
@@ -156,25 +157,39 @@ public final class AdeWorldRenderer {
         }
 
         TerminalSnapshot snap = emu.snapshot();
-        float bodyH = anchor.height() - headerH - 0.10f;
-        float bodyW = anchor.width() - 0.14f;
-        int maxRows = Math.min(snap.rows, 20);
-        int maxCols = Math.min(snap.cols, 60);
+        float padX = Math.max(0.06f, anchor.width() * 0.02f);
+        float padY = Math.max(0.04f, anchor.height() * 0.02f);
+        float bodyW = Math.max(0.5f, anchor.width() - padX * 2f);
+        float bodyH = Math.max(0.4f, anchor.height() - headerH - padY * 2f);
 
-        float lineWorldH = bodyH / Math.max(1, maxRows);
-        float textScale = Math.min(0.0088f, lineWorldH / (font.lineHeight + 0.5f));
+        int drawRows = Math.max(1, snap.rows);
+        int drawCols = Math.max(1, snap.cols);
+        // Measure actual monospace cell advance directly from the bundled JetBrains Mono font
+        int cellAdv = Math.max(5, font.width(McStyle.monoChar("M", 0xFFFFFFFF, false, false, false, false)));
+        float lineH = Math.max(8f, font.lineHeight + 0.8f);
+
+        // Compute dynamic scale to fill BOTH width and height of the 3D monitor
+        float scaleX = bodyW / (drawCols * cellAdv);
+        float scaleY = bodyH / (drawRows * lineH);
+        float textScale = Math.min(scaleX, scaleY);
+
+        // Center the fitted terminal grid cleanly inside the screen well
+        float usedW = drawCols * cellAdv * textScale;
+        float usedH = drawRows * lineH * textScale;
+        float offsetX = -hw + padX + (bodyW - usedW) * 0.5f;
+        float offsetY = hh - headerH - padY - (bodyH - usedH) * 0.5f;
         boolean blinkOn = (now / 530L) % 2 == 0;
 
         pose.pushPose();
-        pose.translate(-hw + 0.07f, hh - headerH - 0.05f, 0.03f);
+        pose.translate(offsetX, offsetY, 0.03f);
         pose.scale(textScale, -textScale, textScale);
 
-        float lineStep = lineWorldH / textScale;
         boolean drewAnyText = false;
-        for (int r = 0; r < maxRows; r++) {
+        for (int r = 0; r < drawRows; r++) {
             TerminalSnapshot.Row row = snap.lines[r];
+            float py = r * lineH;
             int c = 0;
-            while (c < maxCols) {
+            while (c < drawCols) {
                 int cp = row.codePoints[c];
                 if (cp == ' ' || cp == 0) {
                     c++;
@@ -183,7 +198,7 @@ public final class AdeWorldRenderer {
                 int fg = (row.flags[c] & TerminalCell.INVERSE) != 0 ? row.bg[c] : row.fg[c];
                 int startC = c;
                 StringBuilder sb = new StringBuilder();
-                while (c < maxCols) {
+                while (c < drawCols) {
                     int ncp = row.codePoints[c];
                     int nfg = (row.flags[c] & TerminalCell.INVERSE) != 0 ? row.bg[c] : row.fg[c];
                     if (nfg != fg) break;
@@ -196,16 +211,13 @@ public final class AdeWorldRenderer {
 
                 drewAnyText = true;
                 Component comp = McStyle.monoChar(sb.substring(0, end), fg, false, false, false, false);
-                float px = startC * 5.45f;
-                float py = r * lineStep;
-                if (px * textScale <= bodyW) {
-                    collector.order(2).submitText(
-                            pose, px, py,
-                            comp.getVisualOrderText(),
-                            false, Font.DisplayMode.NORMAL, FULL_BRIGHT,
-                            fg | 0xFF000000, 0, 0
-                    );
-                }
+                float px = startC * cellAdv;
+                collector.order(2).submitText(
+                        pose, px, py,
+                        comp.getVisualOrderText(),
+                        false, Font.DisplayMode.NORMAL, FULL_BRIGHT,
+                        fg | 0xFF000000, 0, 0
+                );
             }
         }
 
@@ -217,9 +229,9 @@ public final class AdeWorldRenderer {
             );
         }
 
-        if (snap.cursorVisible && blinkOn && snap.cursorRow >= 0 && snap.cursorRow < maxRows && snap.cursorCol >= 0 && snap.cursorCol < maxCols) {
-            float cx = snap.cursorCol * 5.45f;
-            float cy = snap.cursorRow * lineStep;
+        if (snap.cursorVisible && blinkOn && snap.cursorRow >= 0 && snap.cursorRow < drawRows && snap.cursorCol >= 0 && snap.cursorCol < drawCols) {
+            float cx = snap.cursorCol * cellAdv;
+            float cy = snap.cursorRow * lineH;
             collector.order(2).submitText(
                     pose, cx, cy,
                     Component.literal("█").getVisualOrderText(),
