@@ -9,7 +9,7 @@
 </p>
 
 <p align="center">
-  <a href="https://github.com/adietyachristian/mc-ade/releases/latest"><img src="https://img.shields.io/github/v/release/adietyachristian/mc-ade?style=flat-square&color=5FE0EE" alt="Latest Release" /></a>
+  <a href="https://github.com/adietyachristian/minecraft-ade/releases/latest"><img src="https://img.shields.io/github/v/release/adietyachristian/minecraft-ade?style=flat-square&color=5FE0EE" alt="Latest Release" /></a>
   <img src="https://img.shields.io/badge/Minecraft-26.3-6EF088?style=flat-square" alt="Minecraft 26.3" />
   <img src="https://img.shields.io/badge/Fabric-0.20.1%2B-F2CC60?style=flat-square" alt="Fabric Loader 0.20.1+" />
   <img src="https://img.shields.io/badge/Java-25-FF8890?style=flat-square" alt="Java 25" />
@@ -99,7 +99,7 @@ MCADE talks to `herdr-core` over its direct local Unix domain socket (`~/.local/
 
 1. Install **Fabric Loader `0.20.1`** for **Minecraft `26.3`** using your preferred launcher (Official Minecraft Launcher, Prism Launcher, Modrinth App, HMCL, etc.).
 2. Download **[Fabric API](https://modrinth.com/mod/fabric-api)** for Minecraft `26.3` and place it in `.minecraft/mods/`.
-3. Download the latest **`mcade-*.jar`** from [GitHub Releases](https://github.com/adietyachristian/mc-ade/releases/latest) and place it in `.minecraft/mods/`.
+3. Download the latest **`mcade-*.jar`** from [GitHub Releases](https://github.com/adietyachristian/minecraft-ade/releases/latest) and place it in `.minecraft/mods/`.
 4. Ensure **`herdr-core` (`hc`)** is running on your computer.
 5. Launch Minecraft! Click **`Herdr ADE`** in the top-right corner of the Title Screen or Pause Menu, press **`F8`**, or run **`/hc`** in chat.
 
@@ -148,8 +148,8 @@ MCADE talks to `herdr-core` over its direct local Unix domain socket (`~/.local/
 Requires **JDK 25** and **Gradle 9.9+** (no legacy Yarn/intermediary remapping — Minecraft `26.3` is unobfuscated):
 
 ```bash
-git clone https://github.com/adietyachristian/mc-ade.git
-cd mc-ade
+git clone https://github.com/adietyachristian/minecraft-ade.git
+cd minecraft-ade
 JAVA_HOME=/path/to/jdk-25 gradle build
 ```
 
