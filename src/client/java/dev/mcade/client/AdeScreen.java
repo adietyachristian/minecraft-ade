@@ -69,6 +69,8 @@ public final class AdeScreen extends Screen {
     @Override
     protected void init() {
         measureTerminalGrid();
+        // Required in Minecraft 26.3 (SDL3) so charTyped() receives keyboard text input!
+        minecraft.onTextInputFocusChange(this, true);
         hc.refreshNow();
         if (selectedAddress == null || selectedAddress.isBlank()) {
             selectedAddress = hc.getAttachedAddress();
@@ -85,6 +87,12 @@ public final class AdeScreen extends Screen {
         if (selectedAddress != null && !selectedAddress.isBlank()) {
             hc.attach(selectedAddress, termCols, termRows);
         }
+    }
+
+    @Override
+    public void removed() {
+        minecraft.onTextInputFocusChange(this, false);
+        super.removed();
     }
 
     @Override

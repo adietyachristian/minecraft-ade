@@ -76,56 +76,78 @@ public final class AdeWorldRenderer {
 
         float hw = anchor.width() * 0.5f;
         float hh = anchor.height() * 0.5f;
-        float framePad = 0.09f;
-        float depth = 0.08f;
-        int accent = targeted ? McStyle.TEXT_GOLD : McStyle.stateColor(state);
+        float border = 0.08f;
+        float headerH = 0.19f;
+        int stateCol = McStyle.stateColor(state);
+        int frameCol = targeted ? McStyle.TEXT_GOLD : 0xFF8E5A3C; // Minecraft command-block copper/terracotta frame
+        int housingCol = 0xFF342E3F;
 
-        // Housing box (command-block obsidian + copper/terracotta accent frame)
-        collector.submitCustomGeometry(pose, RenderTypes.debugQuads(), (p, vc) -> {
-            // Solid back casing
-            drawBox(p, vc, -hw - framePad, -hh - framePad, -depth, hw + framePad, hh + framePad, 0.0f, 0xFF1E1B24);
-            // Outer copper/obsidian bezel edges
-            float b = 0.035f;
-            drawQuadZ(p, vc, -hw - framePad, -hh - framePad, hw + framePad, -hh - framePad + b, 0.004f, accent);
-            drawQuadZ(p, vc, -hw - framePad, hh + framePad - b, hw + framePad, hh + framePad, 0.004f, accent);
-            drawQuadZ(p, vc, -hw - framePad, -hh - framePad, -hw - framePad + b, hh + framePad, 0.004f, accent);
-            drawQuadZ(p, vc, hw + framePad - b, -hh - framePad, hw + framePad, hh + framePad, 0.004f, accent);
-            // Dark recessed terminal screen well
-            drawQuadZ(p, vc, -hw, -hh, hw, hh, 0.006f, 0xF2100E16);
-            // Top header bar on monitor
-            float headerH = 0.16f;
-            drawQuadZ(p, vc, -hw, hh - headerH, hw, hh, 0.009f, 0xFF23202A);
-            drawQuadZ(p, vc, -hw, hh - headerH, -hw + 0.06f, hh, 0.011f, McStyle.stateColor(state));
+        // Layer 0: Solid 3D housing + 4 OUTER frame bars (never overlapping the screen plane!)
+        collector.order(0).submitCustomGeometry(pose, RenderTypes.debugQuads(), (p, vc) -> {
+            // Back casing well behind the text plane (z: -0.14 .. -0.04)
+            drawBox(p, vc, -hw - border, -hh - border, -0.14f, hw + border, hh + border, -0.04f, housingCol);
+            // Outer copper/gold frame bars around the screen perimeter
+            drawBox(p, vc, -hw - border, hh, -0.04f, hw + border, hh + border, 0.02f, frameCol);          // top
+            drawBox(p, vc, -hw - border, -hh - border, -0.04f, hw + border, -hh, 0.02f, frameCol);        // bottom
+            drawBox(p, vc, -hw - border, -hh, -0.04f, -hw, hh, 0.02f, frameCol);                          // left
+            drawBox(p, vc, hw, -hh, -0.04f, hw + border, hh, 0.02f, frameCol);                            // right
+            // Corner rivets (command-block detail!)
+            drawBox(p, vc, -hw - border, hh, 0.02f, -hw, hh + border, 0.032f, targeted ? 0xFFFFFFFF : stateCol);
+            drawBox(p, vc, hw, hh, 0.02f, hw + border, hh + border, 0.032f, targeted ? 0xFFFFFFFF : stateCol);
+            drawBox(p, vc, -hw - border, -hh - border, 0.02f, -hw, -hh, 0.032f, 0xFF5A3622);
+            drawBox(p, vc, hw, -hh - border, 0.02f, hw + border, -hh, 0.032f, 0xFF5A3622);
         });
 
-        // Header text facing +Z (scale negative X so text reads left-to-right from front!)
-        float headerH = 0.16f;
+        // Subtle label on back face so users walking behind know it's the back of the monitor
+        pose.pushPose();
+        pose.translate(-0.35f, 0.08f, -0.16f);
+        pose.scale(0.012f, -0.012f, 0.012f);
+        collector.order(2).submitText(
+                pose, 0f, 0f,
+                Component.literal("MCADE · " + anchor.terminalAddress()).getVisualOrderText(),
+                false, Font.DisplayMode.NORMAL, FULL_BRIGHT, 0xFF9C96AD, 0, 0
+        );
+        pose.popPose();
+
+        // Layer 1: Screen well + header background via submitTextBackground (same pipeline as text!)
+        float headerScale = 0.0115f;
+        pose.pushPose();
+        pose.translate(hw, hh, 0.018f);
+        pose.scale(-headerScale, -headerScale, headerScale);
+        float sw = anchor.width() / headerScale;
+        float sh = anchor.height() / headerScale;
+        float hhScaled = headerH / headerScale;
+
+        // Dark obsidian terminal well background
+        collector.order(1).submitTextBackground(pose, 0f, hhScaled, sw, sh, 0xF5111019, Font.DisplayMode.NORMAL, FULL_BRIGHT);
+        // Header bar background
+        collector.order(1).submitTextBackground(pose, 0f, 0f, sw, hhScaled, 0xFF282334, Font.DisplayMode.NORMAL, FULL_BRIGHT);
+        // Left status indicator block inside header
+        collector.order(2).submitTextBackground(pose, 0f, 0f, 5f, hhScaled, stateCol, Font.DisplayMode.NORMAL, FULL_BRIGHT);
+
+        // Header text (Layer 2 — guaranteed in front of background!)
         String label = (info != null ? info.shortLabel() : anchor.terminalAddress())
                 + "  [" + state.label() + "]"
                 + (targeted ? "  <F10>" : "");
-        float headerScale = 0.0115f;
-        pose.pushPose();
-        pose.translate(hw - 0.10f, hh - 0.035f, 0.014f);
-        pose.scale(-headerScale, -headerScale, headerScale);
-        collector.submitText(
-                pose, 0f, 0f,
+        collector.order(2).submitText(
+                pose, 9f, (hhScaled - font.lineHeight) * 0.5f + 0.5f,
                 Component.literal(label).getVisualOrderText(),
                 false, Font.DisplayMode.NORMAL, FULL_BRIGHT,
                 targeted ? McStyle.TEXT_GOLD : McStyle.TEXT_WHITE, 0, 0
         );
         pose.popPose();
 
-        // Live VT100/ANSI terminal text surface
+        // Layer 2: Live VT100/ANSI terminal text surface
         TerminalEmulator emu = hc.getEmulatorFor(anchor.terminalAddress());
         if (emu == null) {
             pose.pushPose();
-            pose.translate(hw - 0.12f, hh - headerH - 0.25f, 0.014f);
-            pose.scale(-0.010f, -0.010f, 0.010f);
-            String msg = hc.isConnected() ? "[mcade] Attaching " + anchor.terminalAddress() + "..." : "[mcade] hc offline";
-            collector.submitText(
+            pose.translate(hw - 0.12f, hh - headerH - 0.25f, 0.028f);
+            pose.scale(-0.011f, -0.011f, 0.011f);
+            String msg = hc.isConnected() ? "[mcade] Attaching " + anchor.terminalAddress() + "..." : "[mcade] hc offline — start herdr-core";
+            collector.order(2).submitText(
                     pose, 0f, 0f,
                     Component.literal(msg).getVisualOrderText(),
-                    false, Font.DisplayMode.NORMAL, FULL_BRIGHT, McStyle.TEXT_MUTED, 0, 0
+                    false, Font.DisplayMode.NORMAL, FULL_BRIGHT, McStyle.TEXT_GOLD, 0, 0
             );
             pose.popPose();
             return;
@@ -137,19 +159,18 @@ public final class AdeWorldRenderer {
         int maxRows = Math.min(snap.rows, 20);
         int maxCols = Math.min(snap.cols, 60);
 
-        // Fit 20 rows into bodyH with crisp monospace scale
         float lineWorldH = bodyH / Math.max(1, maxRows);
         float textScale = Math.min(0.0088f, lineWorldH / (font.lineHeight + 0.5f));
         boolean blinkOn = (now / 530L) % 2 == 0;
 
         pose.pushPose();
-        pose.translate(hw - 0.07f, hh - headerH - 0.05f, 0.015f);
+        pose.translate(hw - 0.07f, hh - headerH - 0.05f, 0.028f);
         pose.scale(-textScale, -textScale, textScale);
 
         float lineStep = lineWorldH / textScale;
+        boolean drewAnyText = false;
         for (int r = 0; r < maxRows; r++) {
             TerminalSnapshot.Row row = snap.lines[r];
-            // Group horizontal segments by foreground color (fast & preserves ANSI colors!)
             int c = 0;
             while (c < maxCols) {
                 int cp = row.codePoints[c];
@@ -167,16 +188,16 @@ public final class AdeWorldRenderer {
                     sb.appendCodePoint(ncp == 0 ? ' ' : ncp);
                     c++;
                 }
-                // Trim trailing spaces from segment
                 int end = sb.length();
                 while (end > 0 && sb.charAt(end - 1) == ' ') end--;
                 if (end == 0) continue;
 
+                drewAnyText = true;
                 Component comp = McStyle.monoChar(sb.substring(0, end), fg, false, false, false, false);
-                float px = startC * 5.45f; // JetBrains Mono approximate cell advance in MC font units
+                float px = startC * 5.45f;
                 float py = r * lineStep;
                 if (px * textScale <= bodyW) {
-                    collector.submitText(
+                    collector.order(2).submitText(
                             pose, px, py,
                             comp.getVisualOrderText(),
                             false, Font.DisplayMode.NORMAL, FULL_BRIGHT,
@@ -186,11 +207,18 @@ public final class AdeWorldRenderer {
             }
         }
 
-        // Blinking block cursor on 3D screen
+        if (!drewAnyText) {
+            collector.order(2).submitText(
+                    pose, 2f, 4f,
+                    Component.literal("> " + anchor.terminalAddress() + " ready (press F10)").getVisualOrderText(),
+                    false, Font.DisplayMode.NORMAL, FULL_BRIGHT, McStyle.TEXT_EMERALD, 0, 0
+            );
+        }
+
         if (snap.cursorVisible && blinkOn && snap.cursorRow >= 0 && snap.cursorRow < maxRows && snap.cursorCol >= 0 && snap.cursorCol < maxCols) {
             float cx = snap.cursorCol * 5.45f;
             float cy = snap.cursorRow * lineStep;
-            collector.submitText(
+            collector.order(2).submitText(
                     pose, cx, cy,
                     Component.literal("█").getVisualOrderText(),
                     false, Font.DisplayMode.NORMAL, FULL_BRIGHT,

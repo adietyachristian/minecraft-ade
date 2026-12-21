@@ -59,6 +59,10 @@ public final class AdeToast {
     }
 
     public static void render(GuiGraphicsExtractor g, Font font, int screenWidth) {
+        render(g, font, screenWidth, 8);
+    }
+
+    public static void render(GuiGraphicsExtractor g, Font font, int screenWidth, int topY) {
         long now = System.currentTimeMillis();
         synchronized (QUEUE) {
             if (current == null || now - currentStartMs > SHOW_MS) {
@@ -78,7 +82,7 @@ public final class AdeToast {
         // Smooth ease-out
         float eased = 1f - (1f - slide) * (1f - slide);
         int x = screenWidth - (int) ((TOAST_W + 8) * eased);
-        int y = 8;
+        int y = topY;
 
         McStyle.drawRaisedPanel(g, x, y, TOAST_W, TOAST_H, 0xF2201D28);
         // Colored accent edge (like Minecraft advancement frame)

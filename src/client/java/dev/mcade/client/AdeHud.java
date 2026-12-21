@@ -37,13 +37,16 @@ public final class AdeHud {
             return;
         }
         Font font = mc.font;
+        int toastY = 8;
         if (visible) {
             List<TerminalInfo> live = hc.getTerminals().stream().filter(TerminalInfo::isLive).toList();
             int show = Math.min(4, live.size());
             int w = 148;
             int h = 22 + (show == 0 ? 12 : show * 12);
-            int x = 6;
+            // Anchor top-right so it never overlaps MiniHUD coords in top-left
+            int x = mc.getWindow().getGuiScaledWidth() - w - 6;
             int y = 6;
+            toastY = y + h + 6;
 
             McStyle.drawRaisedPanel(g, x, y, w, h, 0xCC1E1B26);
             int statusCol = hc.isConnected() ? McStyle.TEXT_EMERALD : McStyle.TEXT_REDSTONE;
@@ -90,6 +93,6 @@ public final class AdeHud {
             g.text(font, prompt, px + 6, py + 4, pcol, true);
         }
 
-        AdeToast.render(g, font, mc.getWindow().getGuiScaledWidth());
+        AdeToast.render(g, font, mc.getWindow().getGuiScaledWidth(), toastY);
     }
 }

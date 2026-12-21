@@ -61,7 +61,7 @@ class HcFramedClientTest {
                 att.addProperty("cols", 80);
                 att.addProperty("rows", 24);
                 att.addProperty("history", 0);
-                att.addProperty("observe", true);
+                att.addProperty("observe", false);
                 JsonObject attRes = client.callAndAttach(att, new HcFramedClient.StreamHandler() {
                     @Override
                     public void onData(byte[] data) {
@@ -74,9 +74,27 @@ class HcFramedClientTest {
                     @Override public void onClose() {}
                 }).get(5, TimeUnit.SECONDS);
                 assertTrue(attRes.has("channel"));
+                int ch = attRes.get("channel").getAsInt();
 
                 assertTrue(found.await(5, TimeUnit.SECONDS), "Expected MCADE_LIVE_OK in attached stream; got:\n" + emu.getPlainText());
                 assertTrue(emu.snapshot().allText().contains("MCADE_LIVE_OK"));
+
+                // Verify interactive input (typing) works end-to-end on attach channel
+                CountDownLatch typedFound = new CountDownLatch(1);
+                client.registerStream(ch, new HcFramedClient.StreamHandler() {
+                    @Override
+                    public void onData(byte[] data) {
+                        emu.feed(data, 0, data.length);
+                        if (emu.getPlainText().contains("TYPED_OK")) {
+                            typedFound.countDown();
+                        }
+                    }
+                    @Override public void onResize(int cols, int rows) {}
+                    @Override public void onClose() {}
+                });
+                client.sendStreamData(ch, "TYPED_OK".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                // Echoed back by PTY line discipline when terminal is in canonical mode (default for sleep)
+                assertTrue(typedFound.await(5, TimeUnit.SECONDS), "Expected TYPED_OK echo; got:\n" + emu.getPlainText());
             } finally {
                 try {
                     JsonObject kp = new JsonObject();
