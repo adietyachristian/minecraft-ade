@@ -77,6 +77,38 @@ public final class AnchorStore {
         return removed;
     }
 
+    public WorldAnchor updateSize(String id, float width, float height) {
+        float w = Math.max(0.8f, Math.min(12.0f, width));
+        float h = Math.max(0.6f, Math.min(8.0f, height));
+        for (int i = 0; i < anchors.size(); i++) {
+            WorldAnchor a = anchors.get(i);
+            if (a.id().equals(id)) {
+                WorldAnchor updated = new WorldAnchor(
+                        a.id(), a.kind(), a.terminalAddress(), a.worldKey(),
+                        a.x(), a.y(), a.z(), a.yawDeg(), w, h
+                );
+                anchors.set(i, updated);
+                save();
+                return updated;
+            }
+        }
+        return null;
+    }
+
+    public WorldAnchor findNearest(String worldKey, double x, double y, double z, double maxDist) {
+        double bestDistSq = maxDist * maxDist;
+        WorldAnchor best = null;
+        for (WorldAnchor a : anchors) {
+            if (!a.worldKey().equals(worldKey)) continue;
+            double d = a.distSq(x, y, z);
+            if (d <= bestDistSq) {
+                bestDistSq = d;
+                best = a;
+            }
+        }
+        return best;
+    }
+
     public WorldAnchor removeNearest(String worldKey, double x, double y, double z, double maxDist) {
         double bestDistSq = maxDist * maxDist;
         WorldAnchor best = null;

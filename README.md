@@ -117,6 +117,7 @@ MCADE talks to `herdr-core` over its direct local Unix domain socket (`~/.local/
 | **`Cmd + N`** | Open the **New Terminal / Agent** dialog |
 | **`Cmd + C`** | Copy the visible terminal screen text to clipboard |
 | **`Cmd + V`** | Paste clipboard into the terminal (supports bracketed paste) |
+| **`Cmd + =`** / **`Cmd + -`** / **`Cmd + 0`** | Zoom terminal font in, out, or reset to `100%` (reflows `cols×rows` live) |
 | **`Shift + PgUp / PgDn`** / **Mouse Wheel** | Scroll terminal history buffer |
 
 > All keybinds (`F8`, `F9`, `F10`) can be rebound under **Options → Controls → Key Binds → Herdr ADE**.
@@ -129,7 +130,9 @@ MCADE talks to `herdr-core` over its direct local Unix domain socket (`~/.local/
 | :--- | :--- |
 | `/hc` or `/hc open [id]` | Open the full-screen ADE screen (optionally attaching to terminal `<id>`) |
 | `/hc ls` | List all live Herdr terminals with statuses *(clickable to open)* |
-| `/hc pin <id>` | Pin a **3D Live Terminal Monitor** on the block face you are looking at |
+| `/hc pin <id> [w] [h]` | Pin a **3D Live Terminal Monitor** on the block face you are looking at (optional size in blocks) |
+| `/hc size <width> <height>` | Resize the targeted/nearest 3D monitor (blocks, e.g. `/hc size 5 3`) |
+| `/hc scale <factor>` | Scale the targeted/nearest 3D monitor proportionally (e.g. `/hc scale 1.5`) |
 | `/hc npc <id>` | Spawn a **3D Voxel Agent Avatar** at the block you are looking at |
 | `/hc anchors` | List all 3D monitors and NPCs placed in the current world/server *(clickable)* |
 | `/hc unpin` | Remove the targeted 3D monitor/NPC (or nearest within 8 blocks) |

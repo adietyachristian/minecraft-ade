@@ -33,6 +33,7 @@ public final class AdeScreen extends Screen {
     private static final int HEADER_H = 26;
     private static final int HOTBAR_H = 34;
     private static final int SIDEBAR_W_DEFAULT = 148;
+    private static float terminalScale = 1.0f;
 
     private final Screen parent;
     private final HcManager hc;
@@ -122,8 +123,29 @@ public final class AdeScreen extends Screen {
 
         int innerW = Math.max(20, termW - 10);
         int innerH = Math.max(20, termH - 8);
-        termCols = Math.max(24, innerW / cellW);
-        termRows = Math.max(6, innerH / cellH);
+        termCols = Math.max(24, (int) (innerW / (cellW * terminalScale)));
+        termRows = Math.max(6, (int) (innerH / (cellH * terminalScale)));
+    }
+
+    private void adjustZoom(float delta) {
+        float next = Math.round(Math.max(0.5f, Math.min(2.2f, terminalScale + delta)) * 10f) / 10f;
+        if (next != terminalScale) {
+            terminalScale = next;
+            measureTerminalGrid();
+            if (hc.getAttachedAddress() != null) {
+                hc.resize(termCols, termRows);
+            }
+        }
+    }
+
+    private void resetZoom() {
+        if (terminalScale != 1.0f) {
+            terminalScale = 1.0f;
+            measureTerminalGrid();
+            if (hc.getAttachedAddress() != null) {
+                hc.resize(termCols, termRows);
+            }
+        }
     }
 
     @Override
@@ -181,6 +203,19 @@ public final class AdeScreen extends Screen {
         // Cmd+W: close screen
         if ((mods & KeyEncoder.MOD_SUPER) != 0 && key == KeyEncoder.KEY_W) {
             onClose();
+            return true;
+        }
+        // Cmd+= / Cmd++: zoom terminal in; Cmd+-: zoom out; Cmd+0: reset zoom
+        if ((mods & KeyEncoder.MOD_SUPER) != 0 && (key == InputConstants.KEY_EQUALS || key == InputConstants.KEY_ADD)) {
+            adjustZoom(0.1f);
+            return true;
+        }
+        if ((mods & KeyEncoder.MOD_SUPER) != 0 && (key == InputConstants.KEY_MINUS || key == 86)) {
+            adjustZoom(-0.1f);
+            return true;
+        }
+        if ((mods & KeyEncoder.MOD_SUPER) != 0 && (key == InputConstants.KEY_0 || key == InputConstants.KEY_NUMPAD0)) {
+            resetZoom();
             return true;
         }
 
@@ -336,11 +371,11 @@ public final class AdeScreen extends Screen {
             String glyph = McStyle.stateGlyph(active.agentState(), now);
             g.text(font, glyph, tx, y + 9, col, true);
             tx += 10;
-            String title = McStyle.clip(font, active.displayName(), Math.max(60, w - 340));
+            String title = McStyle.clip(font, active.displayName(), Math.max(50, w - 410));
             g.text(font, title, tx, y + 9, McStyle.TEXT_GOLD, true);
             tx += font.width(title) + 8;
             String meta = termCols + "x" + termRows;
-            if (tx + font.width(meta) < x + w - 210) {
+            if (tx + font.width(meta) < x + w - 280) {
                 g.text(font, meta, tx, y + 9, McStyle.TEXT_MUTED, false);
             }
         } else {
@@ -374,6 +409,17 @@ public final class AdeScreen extends Screen {
 
         bx -= 20;
         addBtn(g, mx, my, bx, y + 4, 18, 18, "R", McStyle.BTN_BG, McStyle.BTN_HOVER, hc::refreshNow, "Refresh hc");
+
+        bx -= 18;
+        addBtn(g, mx, my, bx, y + 4, 16, 18, "+", McStyle.BTN_BG, McStyle.BTN_HOVER, () -> adjustZoom(0.1f), "Zoom In (Cmd +)");
+
+        String zoomTxt = Math.round(terminalScale * 100f) + "%";
+        int zw = font.width(zoomTxt) + 6;
+        bx -= zw + 2;
+        addBtn(g, mx, my, bx, y + 4, zw, 18, zoomTxt, McStyle.PANEL_BG_DARK, McStyle.BTN_HOVER, this::resetZoom, "Reset Zoom (Cmd 0)");
+
+        bx -= 18;
+        addBtn(g, mx, my, bx, y + 4, 16, 18, "-", McStyle.BTN_BG, McStyle.BTN_HOVER, () -> adjustZoom(-0.1f), "Zoom Out (Cmd -)");
     }
 
     private void drawSidebar(GuiGraphicsExtractor g, int mx, int my, List<TerminalInfo> all, List<TerminalInfo> visible, long now) {
@@ -466,13 +512,16 @@ public final class AdeScreen extends Screen {
         boolean blinkOn = (now / 530L) % 2 == 0;
 
         g.enableScissor(termX + 2, termY + 2, termX + termW - 2, termY + termH - 2);
+        g.pose().pushMatrix();
+        g.pose().translate(ox, oy);
+        g.pose().scale(terminalScale, terminalScale);
 
         int maxDrawRows = Math.min(snap.rows, termRows);
         int maxDrawCols = Math.min(snap.cols, termCols);
 
         for (int r = 0; r < maxDrawRows; r++) {
             TerminalSnapshot.Row row = snap.lines[r];
-            int py = oy + r * cellH;
+            int py = r * cellH;
 
             // 1. Batch background spans for fast rendering
             int c = 0;
@@ -483,7 +532,7 @@ public final class AdeScreen extends Screen {
                     end++;
                 }
                 if (bg != TerminalCell.DEFAULT_BG) {
-                    g.fill(ox + c * cellW, py, ox + end * cellW, py + cellH, bg);
+                    g.fill(c * cellW, py, end * cellW, py + cellH, bg);
                 }
                 c = end;
             }
@@ -512,14 +561,14 @@ public final class AdeScreen extends Screen {
                 boolean underline = (fl & TerminalCell.UNDERLINE) != 0;
                 boolean strike = (fl & TerminalCell.STRIKE) != 0;
                 Component comp = McStyle.monoChar(run.toString(), fg, bold, italic, underline, strike);
-                g.text(font, comp, ox + startC * cellW, py + 1, fg, false);
+                g.text(font, comp, startC * cellW, py + 1, fg, false);
             }
         }
 
         // 3. Draw blinking block cursor
         if (snap.cursorVisible && blinkOn && snap.cursorRow >= 0 && snap.cursorRow < maxDrawRows && snap.cursorCol >= 0 && snap.cursorCol < maxDrawCols) {
-            int cx = ox + snap.cursorCol * cellW;
-            int cy = oy + snap.cursorRow * cellH;
+            int cx = snap.cursorCol * cellW;
+            int cy = snap.cursorRow * cellH;
             g.fill(cx, cy, cx + cellW, cy + cellH, 0xCC5FE0EE);
             int curCp = snap.lines[snap.cursorRow].codePoints[snap.cursorCol];
             if (curCp > ' ') {
@@ -527,6 +576,8 @@ public final class AdeScreen extends Screen {
                 g.text(font, McStyle.monoChar(ch, 0xFF100E16, true, false, false, false), cx, cy + 1, 0xFF100E16, false);
             }
         }
+
+        g.pose().popMatrix();
 
         // 4. Scrollback indicator badge
         if (snap.scrollOffset > 0) {

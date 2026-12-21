@@ -1,6 +1,7 @@
 package dev.mcade.client;
 
 import com.mojang.blaze3d.platform.InputConstants;
+import com.mojang.brigadier.arguments.FloatArgumentType;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import dev.mcade.core.AnchorRaycast;
 import dev.mcade.core.AnchorStore;
@@ -170,6 +171,10 @@ public final class McAdeClient implements ClientModInitializer {
     }
 
     private static WorldAnchor placeAnchor(Minecraft mc, WorldAnchor.Kind kind, String terminalAddress) {
+        return placeAnchor(mc, kind, terminalAddress, 3.2f, 2.0f);
+    }
+
+    private static WorldAnchor placeAnchor(Minecraft mc, WorldAnchor.Kind kind, String terminalAddress, float monW, float monH) {
         if (mc.player == null || mc.level == null) return null;
         String worldKey = currentWorldKey(mc);
         Vec3 eye = mc.player.getEyePosition();
@@ -180,11 +185,12 @@ public final class McAdeClient implements ClientModInitializer {
         float facingYaw;
 
         if (kind == WorldAnchor.Kind.MONITOR) {
+            float safeW = Math.max(1.0f, Math.min(12.0f, monW));
+            float safeH = Math.max(0.8f, Math.min(8.0f, monH));
             if (mc.hitResult instanceof BlockHitResult bhr && bhr.getType() == HitResult.Type.BLOCK) {
                 BlockPos bp = bhr.getBlockPos();
                 Direction dir = bhr.getDirection();
                 if (dir.getAxis().isHorizontal()) {
-                    // Mount slightly proud of the block face so there's zero z-fighting
                     x = bp.getX() + 0.5 + dir.getStepX() * 0.58;
                     y = bp.getY() + 0.9;
                     z = bp.getZ() + 0.5 + dir.getStepZ() * 0.58;
@@ -201,7 +207,7 @@ public final class McAdeClient implements ClientModInitializer {
                 z = eye.z + look.z * 3.2;
                 facingYaw = (playerYaw + 180f) % 360f;
             }
-            WorldAnchor a = anchorStore.add(kind, terminalAddress, worldKey, x, y, z, facingYaw, 3.2f, 2.0f);
+            WorldAnchor a = anchorStore.add(kind, terminalAddress, worldKey, x, y, z, facingYaw, safeW, safeH);
             hc.syncMonitorStreams(anchorStore.monitorTerminalsForWorld(worldKey));
             return a;
         } else {
@@ -252,7 +258,61 @@ public final class McAdeClient implements ClientModInitializer {
                                             ctx.getSource().sendFeedback(Component.literal("[hc] Enter a world/server first.").withStyle(ChatFormatting.RED));
                                             return 0;
                                         }
-                                        ctx.getSource().sendFeedback(Component.literal(String.format("[hc] Pinned 3D Monitor %s for %s at (%.1f, %.1f, %.1f). Look & press F10!", a.id(), t, a.x(), a.y(), a.z()))
+                                        ctx.getSource().sendFeedback(Component.literal(String.format("[hc] Pinned 3D Monitor %s for %s (%.1fx%.1f). Look & press F10!", a.id(), t, a.width(), a.height()))
+                                                .withStyle(ChatFormatting.AQUA));
+                                        return 1;
+                                    })
+                                    .then(ClientCommands.argument("width", FloatArgumentType.floatArg(1.0f, 12.0f))
+                                            .then(ClientCommands.argument("height", FloatArgumentType.floatArg(0.8f, 8.0f))
+                                                    .executes(ctx -> {
+                                                        String t = StringArgumentType.getString(ctx, "terminal");
+                                                        float w = FloatArgumentType.getFloat(ctx, "width");
+                                                        float h = FloatArgumentType.getFloat(ctx, "height");
+                                                        Minecraft mc = Minecraft.getInstance();
+                                                        WorldAnchor a = placeAnchor(mc, WorldAnchor.Kind.MONITOR, t, w, h);
+                                                        if (a == null) {
+                                                            ctx.getSource().sendFeedback(Component.literal("[hc] Enter a world/server first.").withStyle(ChatFormatting.RED));
+                                                            return 0;
+                                                        }
+                                                        ctx.getSource().sendFeedback(Component.literal(String.format("[hc] Pinned 3D Monitor %s for %s (%.1fx%.1f). Look & press F10!", a.id(), t, a.width(), a.height()))
+                                                                .withStyle(ChatFormatting.AQUA));
+                                                        return 1;
+                                                    })))))
+                    .then(ClientCommands.literal("size")
+                            .then(ClientCommands.argument("width", FloatArgumentType.floatArg(1.0f, 12.0f))
+                                    .then(ClientCommands.argument("height", FloatArgumentType.floatArg(0.8f, 8.0f))
+                                            .executes(ctx -> {
+                                                float w = FloatArgumentType.getFloat(ctx, "width");
+                                                float h = FloatArgumentType.getFloat(ctx, "height");
+                                                Minecraft mc = Minecraft.getInstance();
+                                                String worldKey = currentWorldKey(mc);
+                                                WorldAnchor target = targetedAnchor != null ? targetedAnchor
+                                                        : (mc.player != null ? anchorStore.findNearest(worldKey, mc.player.getX(), mc.player.getY(), mc.player.getZ(), 8.0) : null);
+                                                if (target == null) {
+                                                    ctx.getSource().sendFeedback(Component.literal("[hc] Look at a 3D monitor (or stand within 8 blocks).").withStyle(ChatFormatting.GRAY));
+                                                    return 0;
+                                                }
+                                                WorldAnchor updated = anchorStore.updateSize(target.id(), w, h);
+                                                if (updated == null) return 0;
+                                                ctx.getSource().sendFeedback(Component.literal(String.format("[hc] Resized %s (%s) to %.1fx%.1f blocks.", updated.id(), updated.terminalAddress(), updated.width(), updated.height()))
+                                                        .withStyle(ChatFormatting.AQUA));
+                                                return 1;
+                                            }))))
+                    .then(ClientCommands.literal("scale")
+                            .then(ClientCommands.argument("factor", FloatArgumentType.floatArg(0.25f, 4.0f))
+                                    .executes(ctx -> {
+                                        float factor = FloatArgumentType.getFloat(ctx, "factor");
+                                        Minecraft mc = Minecraft.getInstance();
+                                        String worldKey = currentWorldKey(mc);
+                                        WorldAnchor target = targetedAnchor != null ? targetedAnchor
+                                                : (mc.player != null ? anchorStore.findNearest(worldKey, mc.player.getX(), mc.player.getY(), mc.player.getZ(), 8.0) : null);
+                                        if (target == null) {
+                                            ctx.getSource().sendFeedback(Component.literal("[hc] Look at a 3D monitor (or stand within 8 blocks).").withStyle(ChatFormatting.GRAY));
+                                            return 0;
+                                        }
+                                        WorldAnchor updated = anchorStore.updateSize(target.id(), target.width() * factor, target.height() * factor);
+                                        if (updated == null) return 0;
+                                        ctx.getSource().sendFeedback(Component.literal(String.format("[hc] Scaled %s (%s) to %.1fx%.1f blocks.", updated.id(), updated.terminalAddress(), updated.width(), updated.height()))
                                                 .withStyle(ChatFormatting.AQUA));
                                         return 1;
                                     })))
@@ -313,7 +373,7 @@ public final class McAdeClient implements ClientModInitializer {
                                 }
                                 ctx.getSource().sendFeedback(Component.literal("=== 3D Anchors (" + list.size() + ") ===").withStyle(ChatFormatting.GOLD));
                                 for (WorldAnchor a : list) {
-                                    MutableComponent line = Component.literal(String.format("[%s] %s -> %s (%.0f, %.0f, %.0f)", a.id(), a.kind(), a.terminalAddress(), a.x(), a.y(), a.z()))
+                                    MutableComponent line = Component.literal(String.format("[%s] %s -> %s %.1fx%.1f (%.0f, %.0f, %.0f)", a.id(), a.kind(), a.terminalAddress(), a.width(), a.height(), a.x(), a.y(), a.z()))
                                             .withStyle(a.kind() == WorldAnchor.Kind.NPC ? ChatFormatting.GREEN : ChatFormatting.AQUA)
                                             .withStyle(s -> s.withClickEvent(new ClickEvent.RunCommand("/hc open " + a.terminalAddress())));
                                     ctx.getSource().sendFeedback(line);

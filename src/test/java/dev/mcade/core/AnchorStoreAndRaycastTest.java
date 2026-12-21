@@ -25,6 +25,11 @@ class AnchorStoreAndRaycastTest {
         assertTrue(reloaded.monitorTerminalsForWorld("mp:carlvee|minecraft:overworld").contains("t48"));
         assertTrue(reloaded.monitorTerminalsForWorld("sp:Base|minecraft:overworld").isEmpty());
 
+        WorldAnchor resized = reloaded.updateSize(m.id(), 5.5f, 3.5f);
+        assertNotNull(resized);
+        assertEquals(5.5f, resized.width(), 0.01f);
+        assertEquals(3.5f, resized.height(), 0.01f);
+
         assertTrue(reloaded.removeById(m.id()));
         assertEquals(0, reloaded.listForWorld("mp:carlvee|minecraft:overworld").size());
         assertEquals(n.id(), reloaded.removeNearest("sp:Base|minecraft:overworld", 2, 65, 3, 5.0).id());
