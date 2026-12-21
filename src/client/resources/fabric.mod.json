@@ -1,0 +1,29 @@
+{
+  "schemaVersion": 1,
+  "id": "mcade",
+  "version": "${version}",
+  "name": "MCADE — Herdr ADE for Minecraft",
+  "description": "Run AI coding agents (Claude Code, Codex, shell) and live VT100/ANSI terminals inside Minecraft 26.3 — with 3D wall monitors, voxel agent avatars, HUD, advancement toasts, and /hc commands. 100% client-side and multiplayer-safe.",
+  "authors": [
+    "Adietya Christian"
+  ],
+  "contact": {
+    "homepage": "https://github.com/adietyachristian/mc-ade",
+    "sources": "https://github.com/adietyachristian/mc-ade",
+    "issues": "https://github.com/adietyachristian/mc-ade/issues"
+  },
+  "license": "MIT",
+  "icon": "assets/mcade/icon.png",
+  "environment": "client",
+  "entrypoints": {
+    "client": [
+      "dev.mcade.client.McAdeClient"
+    ]
+  },
+  "depends": {
+    "fabricloader": ">=0.19.3",
+    "minecraft": "~26.3-",
+    "java": ">=25",
+    "fabric-api": "*"
+  }
+}

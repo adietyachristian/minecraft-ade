@@ -1,0 +1,89 @@
+package dev.mcade.core;
+
+import org.junit.jupiter.api.Test;
+
+import java.nio.charset.StandardCharsets;
+import java.util.concurrent.atomic.AtomicReference;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+class TerminalEmulatorTest {
+
+    @Test
+    void basicTextAndColors() {
+        TerminalEmulator emu = new TerminalEmulator(40, 10);
+        emu.feedText("\u001b[32;1mHello\u001b[0m \u001b[38;2;255;100;50mMC\u001b[0m");
+        TerminalSnapshot snap = emu.snapshot();
+        assertEquals("Hello MC", snap.lineText(0));
+        assertEquals(0xFF7BE082, snap.lines[0].fg[0]);
+        assertTrue((snap.lines[0].flags[0] & TerminalCell.BOLD) != 0);
+        assertEquals(0xFFFF6432, snap.lines[0].fg[6]);
+        assertEquals(0, snap.lines[0].flags[6]);
+    }
+
+    @Test
+    void cursorMovementAndErase() {
+        TerminalEmulator emu = new TerminalEmulator(20, 5);
+        emu.feedText("ABCDEFGH\r\n12345678");
+        emu.feedText("\u001b[1;3HXY");
+        emu.feedText("\u001b[2;5H\u001b[K");
+        TerminalSnapshot snap = emu.snapshot();
+        assertEquals("ABXYEFGH", snap.lineText(0));
+        assertEquals("1234", snap.lineText(1));
+    }
+
+    @Test
+    void splitUtf8AcrossChunks() {
+        TerminalEmulator emu = new TerminalEmulator(20, 4);
+        byte[] box = "╭─●─╮".getBytes(StandardCharsets.UTF_8);
+        // Feed one byte at a time to simulate arbitrary framed PTY splits
+        for (byte b : box) {
+            emu.feed(new byte[]{b}, 0, 1);
+        }
+        assertEquals("╭─●─╮", emu.snapshot().lineText(0));
+    }
+
+    @Test
+    void altScreenPreservesPrimaryAndCursor() {
+        TerminalEmulator emu = new TerminalEmulator(20, 5);
+        emu.feedText("PRIMARY");
+        int savedCol = emu.snapshot().cursorCol;
+        emu.feedText("\u001b[?1049h\u001b[2;1HALT_TUI");
+        assertTrue(emu.snapshot().altScreen);
+        assertEquals("ALT_TUI", emu.snapshot().lineText(1));
+        emu.feedText("\u001b[?1049l");
+        assertFalse(emu.snapshot().altScreen);
+        assertEquals("PRIMARY", emu.snapshot().lineText(0));
+        assertEquals(savedCol, emu.snapshot().cursorCol);
+    }
+
+    @Test
+    void scrollbackWorks() {
+        TerminalEmulator emu = new TerminalEmulator(20, 4);
+        for (int i = 1; i <= 8; i++) {
+            emu.feedText("line " + i + (i < 8 ? "\r\n" : ""));
+        }
+        assertEquals("line 5", emu.snapshot().lineText(0));
+        assertEquals("line 8", emu.snapshot().lineText(3));
+        emu.scrollBy(2);
+        assertEquals("line 3", emu.snapshot().lineText(0));
+        emu.resetScroll();
+        assertEquals("line 5", emu.snapshot().lineText(0));
+    }
+
+    @Test
+    void dsrAutoReplyAndOscTitle() {
+        AtomicReference<String> reply = new AtomicReference<>("");
+        TerminalEmulator emu = new TerminalEmulator(30, 10, bytes -> reply.set(new String(bytes, StandardCharsets.UTF_8)));
+        emu.feedText("\u001b]2;Claude Code\u0007\u001b[4;7H\u001b[6n");
+        assertEquals("Claude Code", emu.snapshot().title);
+        assertEquals("\u001b[4;7R", reply.get());
+    }
+
+    @Test
+    void canAbortsSequenceLikeHcInitialPaint() {
+        TerminalEmulator emu = new TerminalEmulator(30, 6);
+        emu.feedText("\u0018\u001b[!p\u001b[?2026l\u001b[32mREADY\u001b[0m");
+        assertEquals("READY", emu.snapshot().lineText(0));
+    }
+}
