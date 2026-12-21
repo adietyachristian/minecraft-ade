@@ -57,20 +57,27 @@ public final class HcModels {
             return "live".equalsIgnoreCase(state);
         }
 
+        public String topic() {
+            if (title != null && !title.isBlank()) {
+                String cleaned = title.replaceFirst("^[\\p{So}\\p{Sk}⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏●◐·•\\s]+", "").trim();
+                if (!cleaned.isEmpty()) return cleaned;
+            }
+            return "";
+        }
+
         public String displayName() {
             if (name != null && !name.isBlank()) return name;
+            String tp = topic();
+            if (!tp.isEmpty()) return tp;
             if (where != null && !where.isBlank()) return where;
-            if (title != null && !title.isBlank()) return title;
             if (agentApp != null && !agentApp.isBlank()) return agentApp + " (" + address + ")";
             return address;
         }
 
         public String shortLabel() {
             if (name != null && !name.isBlank()) return name;
-            if (agentApp != null && !agentApp.isBlank()) {
-                String folder = shortFolder();
-                return folder.isEmpty() ? address : folder;
-            }
+            String tp = topic();
+            if (!tp.isEmpty()) return tp;
             String folder = shortFolder();
             return folder.isEmpty() ? address : folder;
         }

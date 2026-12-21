@@ -41,7 +41,7 @@ public final class AdeHud {
         if (visible) {
             List<TerminalInfo> live = hc.getTerminals().stream().filter(TerminalInfo::isLive).toList();
             int show = Math.min(4, live.size());
-            int w = 148;
+            int w = 186;
             int h = 22 + (show == 0 ? 12 : show * 12);
             // Anchor top-right so it never overlaps MiniHUD coords in top-left
             int x = mc.getWindow().getGuiScaledWidth() - w - 6;

@@ -32,7 +32,7 @@ public final class AdeScreen extends Screen {
     private static final int PAD = 6;
     private static final int HEADER_H = 26;
     private static final int HOTBAR_H = 34;
-    private static final int SIDEBAR_W_DEFAULT = 148;
+    private static final int SIDEBAR_W_DEFAULT = 180;
     private static float terminalScale = 1.0f;
 
     private final Screen parent;
@@ -475,16 +475,18 @@ public final class AdeScreen extends Screen {
             g.fill(sideX + 7, y + 2, sideX + 10, y + rowH - 2, col);
 
             String glyph = McStyle.stateGlyph(t.agentState(), now);
-            String name = McStyle.clip(font, t.shortLabel(), sideW - 34);
+            String name = McStyle.clip(font, t.shortLabel(), sideW - 30);
             g.text(font, glyph + " " + name, sideX + 13, y + 4, t.isLive() ? McStyle.TEXT_WHITE : McStyle.TEXT_MUTED, sel);
 
-            String sub = t.address() + " · " + (t.agentApp().isEmpty() ? t.agentState().label() : t.agentApp());
+            String folder = t.shortFolder();
+            String sub = (folder.isEmpty() ? t.agentApp() : folder) + " · " + t.address();
             g.text(font, McStyle.clip(font, sub, sideW - 22), sideX + 13, y + 14, col, false);
 
             final String addr = t.address();
-            regions.add(new ClickRegion(sideX + 5, y, sideW - 10, rowH, () -> selectTerminal(addr),
-                    t.agentMsg().isEmpty() ? t.effectiveCwd() : t.agentMsg()));
-            if (hov) hoveredTooltip = t.agentMsg().isEmpty() ? t.effectiveCwd() : t.agentMsg();
+            String tip = t.displayName() + (folder.isEmpty() ? "" : " (" + folder + ")")
+                    + (t.agentMsg().isEmpty() ? "" : "\n" + t.agentMsg());
+            regions.add(new ClickRegion(sideX + 5, y, sideW - 10, rowH, () -> selectTerminal(addr), tip));
+            if (hov) hoveredTooltip = t.displayName() + (folder.isEmpty() ? "" : " · " + folder);
             y += rowH + 2;
         }
     }
@@ -602,7 +604,7 @@ public final class AdeScreen extends Screen {
         int rightReserve = 165;
         int slotsAreaW = Math.max(100, w - rightReserve);
         int slotCount = 9;
-        int slotW = Math.min(72, Math.max(26, (slotsAreaW - 8) / slotCount - 2));
+        int slotW = Math.min(112, Math.max(30, (slotsAreaW - 8) / slotCount - 2));
         int slotH = 24;
         int sy = y + 5;
 
